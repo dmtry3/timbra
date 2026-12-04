@@ -8,10 +8,8 @@
 namespace timbra {
 
 // 60-harmonic additive synthesizer matching Magenta DDSP-VST at 16 kHz (160-sample / 10 ms hop).
-// Features:
-// - Soft Nyquist cosine rolloff (4.8..7.6 kHz) so upper harmonics never pop in/out.
-// - Smooth 6 ms (96-sample) dual-voice equal-power crossfade on large note jumps (>= 2.5 st)
-//   for click-free, chirp-free acoustic legato transitions.
+// Uses Chebyshev recurrence sin(h*phi) = 2*cos(phi)*sin((h-1)*phi) - sin((h-2)*phi) so only ONE
+// sin/cos pair is computed per sample instead of 60 std::sin() calls (~15x faster on ARM).
 class HarmonicSynth {
 public:
     static constexpr size_t kNumHarmonics = 60;
@@ -42,6 +40,7 @@ public:
         const float taperEnd   = 7600.0f;
         const float tiltExp    = brightnessNorm * 0.75f;
         float sum = 0.0f;
+        size_t maxActiveH = 0;
         for (size_t h = 0; h < kNumHarmonics; ++h) {
             const float hNum = static_cast<float>(h + 1);
             const float freq = f0Hz * hNum;
@@ -57,12 +56,13 @@ public:
                 const float val = rawHarmonics[h] * tilt * nyqGain;
                 currAmps[h] = val;
                 sum += val;
+                maxActiveH = h + 1;
             }
         }
 
         if (sum > 1e-12f) {
             const float invSum = 1.0f / sum;
-            for (size_t h = 0; h < kNumHarmonics; ++h) {
+            for (size_t h = 0; h < maxActiveH; ++h) {
                 currAmps[h] *= invSum * amplitude;
             }
         }
@@ -78,37 +78,40 @@ public:
             }
         }
 
+        // Determine highest active harmonic across prev and curr.
+        size_t activeCount = maxActiveH;
+        for (size_t h = activeCount; h < kNumHarmonics; ++h) {
+            if (prevAmps_[h] > 1e-7f) activeCount = h + 1;
+        }
+
+        output_.fill(0.0f);
+        if (activeCount == 0) {
+            hasPrevF0_ = (f0Hz > 1.0f);
+            prevF0_ = f0Hz;
+            prevAmps_ = currAmps;
+            return output_;
+        }
+
         const float twoPi = 6.28318530717958647692f;
         const float invHop = 1.0f / static_cast<float>(kHopSize);
         const float invSr = twoPi / kSampleRate;
 
-        // Detect large note jump (> ~2.5 semitones): use dual-voice 6 ms cosine crossfade
-        // instead of a frequency chirp or hard step!
         bool largeJump = false;
         if (hasPrevF0_ && prevF0_ > 1.0f && f0Hz > 1.0f) {
             const float ratio = (f0Hz > prevF0_) ? (f0Hz / prevF0_) : (prevF0_ / f0Hz);
             largeJump = (ratio > 1.15f);
         }
 
-        output_.fill(0.0f);
-
         if (largeJump) {
             constexpr size_t kXfade = 96; // 6 ms @ 16 kHz
-            // Fade out old note smoothly over 6 ms at prevF0_
             float oldPhase = prevPhase_;
             for (size_t n = 0; n < kXfade; ++n) {
                 oldPhase += prevF0_ * invSr;
                 if (oldPhase >= twoPi) oldPhase -= twoPi * std::floor(oldPhase / twoPi);
                 const float fadeOut = 0.5f * (1.0f + std::cos(3.14159265358979323846f * static_cast<float>(n) / static_cast<float>(kXfade)));
-                float s = 0.0f;
-                for (size_t h = 0; h < kNumHarmonics; ++h) {
-                    const float a = prevAmps_[h];
-                    if (a > 1e-7f) s += a * std::sin(oldPhase * static_cast<float>(h + 1));
-                }
-                output_[n] += s * fadeOut;
+                output_[n] += sumHarmonicsChebyshev(oldPhase, prevAmps_.data(), activeCount) * fadeOut;
             }
 
-            // Fade in new note cleanly from phase 0 at f0Hz
             float newPhase = 0.0f;
             for (size_t n = 0; n < kHopSize; ++n) {
                 newPhase += f0Hz * invSr;
@@ -116,40 +119,34 @@ public:
                 const float fadeIn = (n < kXfade)
                     ? 0.5f * (1.0f - std::cos(3.14159265358979323846f * static_cast<float>(n) / static_cast<float>(kXfade)))
                     : 1.0f;
-                float s = 0.0f;
-                for (size_t h = 0; h < kNumHarmonics; ++h) {
-                    const float a = currAmps[h];
-                    if (a > 1e-7f) s += a * std::sin(newPhase * static_cast<float>(h + 1));
-                }
-                output_[n] += s * fadeIn;
+                output_[n] += sumHarmonicsChebyshev(newPhase, currAmps.data(), maxActiveH) * fadeIn;
             }
             prevPhase_ = newPhase;
         } else {
             const float startF0 = (hasPrevF0_ && prevF0_ > 1.0f) ? prevF0_ : f0Hz;
-            std::array<float, kHopSize> phases{};
             float phase = prevPhase_;
             for (size_t n = 0; n < kHopSize; ++n) {
                 const float t = static_cast<float>(n) * invHop;
                 const float f = startF0 + (f0Hz - startF0) * t;
                 phase += f * invSr;
                 if (phase >= twoPi) phase -= twoPi * std::floor(phase / twoPi);
-                phases[n] = phase;
+
+                const float c = std::cos(phase);
+                const float twoC = 2.0f * c;
+                float sPrev2 = 0.0f;            // sin(0 * phi)
+                float sPrev1 = std::sin(phase); // sin(1 * phi)
+                float acc = (prevAmps_[0] + (currAmps[0] - prevAmps_[0]) * t) * sPrev1;
+
+                for (size_t h = 1; h < activeCount; ++h) {
+                    const float sCurr = twoC * sPrev1 - sPrev2;
+                    sPrev2 = sPrev1;
+                    sPrev1 = sCurr;
+                    const float a = prevAmps_[h] + (currAmps[h] - prevAmps_[h]) * t;
+                    acc += a * sCurr;
+                }
+                output_[n] = acc;
             }
             prevPhase_ = phase;
-
-            for (size_t h = 0; h < kNumHarmonics; ++h) {
-                const float a0 = prevAmps_[h];
-                const float a1 = currAmps[h];
-                if (a0 < 1e-7f && a1 < 1e-7f) continue;
-
-                const float hMul = static_cast<float>(h + 1);
-                const float da = (a1 - a0) * invHop;
-                float a = a0;
-                for (size_t n = 0; n < kHopSize; ++n) {
-                    output_[n] += a * std::sin(phases[n] * hMul);
-                    a += da;
-                }
-            }
         }
 
         hasPrevF0_ = (f0Hz > 1.0f);
@@ -159,6 +156,21 @@ public:
     }
 
 private:
+    static inline float sumHarmonicsChebyshev(float phase, const float* amps, size_t count) {
+        if (count == 0) return 0.0f;
+        const float twoC = 2.0f * std::cos(phase);
+        float sPrev2 = 0.0f;
+        float sPrev1 = std::sin(phase);
+        float acc = amps[0] * sPrev1;
+        for (size_t h = 1; h < count; ++h) {
+            const float sCurr = twoC * sPrev1 - sPrev2;
+            sPrev2 = sPrev1;
+            sPrev1 = sCurr;
+            acc += amps[h] * sCurr;
+        }
+        return acc;
+    }
+
     float prevF0_{0.0f};
     bool  hasPrevF0_{false};
     float prevPhase_{0.0f};

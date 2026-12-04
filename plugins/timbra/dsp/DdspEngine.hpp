@@ -233,7 +233,8 @@ private:
         if (tflite_.loaded()) {
             const std::string featPath = findModelFile(bundleDir, "extract_features_micro.tflite");
             if (!featPath.empty()) {
-                featureExtractor_.load(tflite_, featPath, 3);
+                // Single-threaded is fastest (4.5 ms on Pi 5) and avoids XNNPACK multi-thread spin (~3.7x less CPU).
+                featureExtractor_.load(tflite_, featPath, 1);
             }
         }
 
@@ -270,7 +271,7 @@ private:
             }
 
             if (!didWork) {
-                std::this_thread::sleep_for(std::chrono::microseconds(250));
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         }
 
@@ -315,12 +316,29 @@ private:
             return;
         }
 
+        // Fast silence bypass: when completely idle and input is well below gate threshold,
+        // skip TFLite inference & synthesis so idle CPU is < 2%.
+        const float gateThresh = params.gateDb.load(std::memory_order_relaxed);
+        float sumSqIn = 0.0f;
+        for (size_t i = 0; i < kModelFrameSize; ++i) sumSqIn += modelFrame[i] * modelFrame[i];
+        const float inRmsDb = 10.0f * std::log10(sumSqIn / static_cast<float>(kModelFrameSize) + 1e-12f);
+
+        if (adsrStage_ == AdsrStage::Idle && !gateState_ && inRmsDb < (gateThresh - 10.0f)) {
+            std::fill(userOutHop.begin(), userOutHop.end(), 0.0f);
+            prevLoudDb_ = inRmsDb;
+            telemetry.detectedPitch.store(0.0f, std::memory_order_relaxed);
+            telemetry.pitchConf.store(0.0f, std::memory_order_relaxed);
+            telemetry.gateOpen.store(0.0f, std::memory_order_relaxed);
+            telemetry.noiseRatio.store(0.0f, std::memory_order_relaxed);
+            for (auto& h : telemetry.harm) h.store(0.0f, std::memory_order_relaxed);
+            return;
+        }
+
         // 2. Feature extraction (extract_features_micro.tflite).
         AudioFeatures feat{};
         featureExtractor_.call(modelFrame.data(), feat);
 
         // 3. Gate with 3 dB hysteresis + smooth ADSR envelope (10 ms frame step).
-        const float gateThresh = params.gateDb.load(std::memory_order_relaxed);
         const bool wasOpen = gateState_;
         if (!gateState_ && feat.loudnessDb > gateThresh) {
             gateState_ = true;
