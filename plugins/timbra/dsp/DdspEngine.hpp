@@ -118,8 +118,8 @@ public:
     }
 
     uint32_t getLatencyFrames() const {
-        // 2 hops (20 ms @ 48 kHz = 960 samples): 10 ms input accumulation + 10 ms output safety buffer.
-        return static_cast<uint32_t>(userHopSize_ * 2);
+        // 2 hops + 128-sample jitter cushion (~22.6 ms @ 48 kHz).
+        return static_cast<uint32_t>(userHopSize_ * 2 + 128);
     }
 
     void start() {
@@ -127,11 +127,11 @@ public:
 
         inputRing_.clear();
         outputRing_.clear();
-        // Prime sliding window prefix and 1 hop of initial output latency.
+        // Prime sliding window prefix and 1 hop + 128-sample jitter cushion of output latency.
         if (userFrameSize_ > userHopSize_) {
             inputRing_.pushZeros(userFrameSize_ - userHopSize_);
         }
-        outputRing_.pushZeros(userHopSize_);
+        outputRing_.pushZeros(userHopSize_ + 128);
 
         downLpf_.reset();
         upLpf1_.reset();
@@ -145,12 +145,9 @@ public:
         smoothedAmp_ = 0.0f;
         smoothedHarm_.fill(0.0f);
         smoothedNoise_.fill(0.0f);
-        prevLoudDb_ = -80.0f;
-        prevRawMidi_ = 0.0f;
-        pitchLocked_ = false;
-        onsetWaitFrames_ = 0;
-        midiHist_ = {0.0f, 0.0f, 0.0f};
-        midiHistCount_ = 0;
+        pendingJumpMidi_ = 0.0f;
+        hasPendingJump_ = false;
+        lastOutSample_ = 0.0f;
         gateState_ = false;
         adsrStage_ = AdsrStage::Idle;
         adsrEnv_ = 0.0f;
@@ -175,8 +172,17 @@ public:
     // RT-safe: called from audio thread run(). Fills wetOut with synthesized mono samples.
     void popOutput(float* wetOut, uint32_t frames) {
         const size_t got = outputRing_.pop(wetOut, frames);
+        if (got > 0) {
+            lastOutSample_ = wetOut[got - 1];
+        }
         if (got < frames) {
-            std::memset(wetOut + got, 0, (frames - got) * sizeof(float));
+            // Smooth exponential decay instead of hard-stepping to 0.0 on a rare underrun.
+            float s = lastOutSample_;
+            for (size_t i = got; i < frames; ++i) {
+                s *= 0.92f;
+                wetOut[i] = s;
+            }
+            lastOutSample_ = s;
         }
     }
 
@@ -226,7 +232,7 @@ private:
         if (tflite_.loaded()) {
             const std::string featPath = findModelFile(bundleDir, "extract_features_micro.tflite");
             if (!featPath.empty()) {
-                featureExtractor_.load(tflite_, featPath, 2);
+                featureExtractor_.load(tflite_, featPath, 3);
             }
         }
 
@@ -263,7 +269,7 @@ private:
             }
 
             if (!didWork) {
-                std::this_thread::sleep_for(std::chrono::microseconds(500));
+                std::this_thread::sleep_for(std::chrono::microseconds(250));
             }
         }
 
@@ -347,18 +353,39 @@ private:
             const float smoothPct = std::clamp(params.pitchSmooth.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
             const float jumpSt = std::fabs(rawMidi - smoothedMidi_);
 
-            // Snap immediately on fresh note onset (no glide from previous note) or large interval jump (>= 2.5 st)
-            // unless user explicitly dials pitchSmooth > 80% for portamento.
-            if (!wasOpen || smoothedMidi_ <= 1.0f || smoothPct <= 0.01f || (jumpSt >= 2.5f && smoothPct < 0.80f)) {
+            if (!wasOpen || smoothedMidi_ <= 1.0f) {
+                // Fresh note after silence: snap cleanly.
                 smoothedMidi_ = rawMidi;
+                hasPendingJump_ = false;
+            } else if (jumpSt >= 2.0f) {
+                // 1-frame (10 ms) outlier guard: reject single-frame octave/harmonic hiccups
+                // during sustained guitar notes, while confirming real note changes in 10 ms.
+                if (hasPendingJump_ && std::fabs(rawMidi - pendingJumpMidi_) < 1.5f) {
+                    if (smoothPct < 0.80f) {
+                        smoothedMidi_ = rawMidi;
+                    } else {
+                        const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
+                        smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                    }
+                    hasPendingJump_ = false;
+                } else {
+                    pendingJumpMidi_ = rawMidi;
+                    hasPendingJump_ = true;
+                }
             } else {
-                const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
-                smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                hasPendingJump_ = false;
+                if (smoothPct <= 0.01f) {
+                    smoothedMidi_ = rawMidi;
+                } else {
+                    const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
+                    smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                }
             }
             heldMidi_ = smoothedMidi_;
-            smoothedLoudNorm_ += (feat.loudnessNorm - smoothedLoudNorm_) * 0.5f;
+            smoothedLoudNorm_ += (feat.loudnessNorm - smoothedLoudNorm_) * 0.45f;
             activeLoudNorm = smoothedLoudNorm_;
         } else if (adsrStage_ == AdsrStage::Release) {
+            hasPendingJump_ = false;
             smoothedMidi_ = heldMidi_;
             activeLoudNorm = heldLoudNorm_;
         }
@@ -526,12 +553,9 @@ private:
     float smoothedAmp_{0.0f};
     std::array<float, 60> smoothedHarm_{};
     std::array<float, 65> smoothedNoise_{};
-    float prevLoudDb_{-80.0f};
-    float prevRawMidi_{0.0f};
-    bool  pitchLocked_{false};
-    int   onsetWaitFrames_{0};
-    std::array<float, 3> midiHist_{0.0f, 0.0f, 0.0f};
-    int   midiHistCount_{0};
+    float pendingJumpMidi_{0.0f};
+    bool  hasPendingJump_{false};
+    float lastOutSample_{0.0f};
     bool  gateState_{false};
     AdsrStage adsrStage_{AdsrStage::Idle};
     float adsrEnv_{0.0f};
