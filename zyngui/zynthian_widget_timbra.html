@@ -1,0 +1,35 @@
+<h3>Timbra &mdash; Neural Timbre Transfer (DDSP)</h3>
+<p>
+  <b>Timbra</b> transforms incoming monophonic audio (voice, guitar, bass, synth) into realistic
+  acoustic instruments in real time using Magenta <b>DDSP</b> TensorFlow Lite models
+  (60-harmonic additive synthesis + 65-band filtered noise).
+</p>
+
+<h4>Controls</h4>
+<ul>
+  <li><b>Main</b>:
+    <b>Model</b> (11 Magenta instruments: Bassoon, Clarinet, Flute, Melodica, Saxophone, Sitar, Trombone, Trumpet, Tuba, Violin, Vowels),
+    <b>Pitch Shift</b> (-24..+24 semitones),
+    <b>Dry/Wet</b> (0..100%, preserves stereo dry signal),
+    <b>Bypass</b> (10 ms click-free crossfade).
+  </li>
+  <li><b>Tone</b>:
+    <b>Harmonics</b> (-24..+12 dB harmonic synth level),
+    <b>Noise</b> (-24..+12 dB breath/bow filtered noise level),
+    <b>Brightness</b> (-100..+100% spectral tilt across harmonics),
+    <b>Output</b> (-24..+24 dB output trim).
+  </li>
+  <li><b>Tracking</b>:
+    <b>Input Gain</b> (-24..+24 dB pre-analysis gain &mdash; shapes model dynamics),
+    <b>Gate</b> (-80..-10 dB silence threshold),
+    <b>Pitch Smooth</b> (0..100% F0 smoothing / portamento),
+    <b>Auto-Tune</b> (0..100% pull detected pitch toward nearest semitone).
+  </li>
+</ul>
+
+<h4>Tips</h4>
+<ul>
+  <li>Use a clean, monophonic input (singing, humming, solo guitar or mono synth) for best pitch tracking.</li>
+  <li>Adjust <b>Input Gain</b> so your playing comfortably opens the green <b>GATE</b> indicator and drives model expression.</li>
+  <li>In the touch widget, swipe <b>BRIGHTNESS</b> / <b>DRY/WET</b> or drag <b>PITCH</b> / <b>TUNE</b> / <b>SMOOTH</b> vertically; double-tap to reset to default.</li>
+</ul>

@@ -1,0 +1,326 @@
+{
+  "name": "Timbra",
+  "symbol": "timbra",
+  "class": "Timbra",
+  "uri": "https://zynthian.org/plugins/timbra",
+  "maker": "dmtry3",
+  "github": "dmtry3/timbra",
+  "brand_id": "Zynt",
+  "unique_id": "zTmb",
+  "description": "Real-time audio-to-audio neural timbre transfer using Magenta DDSP models",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://zynthian.org",
+  "version": [
+    0,
+    1,
+    0
+  ],
+  "lv2_category": "lv2:SimulatorPlugin",
+  "audio_inputs": 2,
+  "audio_outputs": 2,
+  "midi_input": false,
+  "midi_output": false,
+  "is_synth": false,
+  "groups": [
+    {
+      "symbol": "main",
+      "name": "Main"
+    },
+    {
+      "symbol": "tone",
+      "name": "Tone"
+    },
+    {
+      "symbol": "tracking",
+      "name": "Tracking"
+    }
+  ],
+  "params": [
+    {
+      "symbol": "model",
+      "name": "Model",
+      "min": 0,
+      "max": 10,
+      "def": 9,
+      "hints": [
+        "integer"
+      ],
+      "enum": [
+        "Bassoon",
+        "Clarinet",
+        "Flute",
+        "Melodica",
+        "Saxophone",
+        "Sitar",
+        "Trombone",
+        "Trumpet",
+        "Tuba",
+        "Violin",
+        "Vowels"
+      ],
+      "group": "main"
+    },
+    {
+      "symbol": "pitch_shift",
+      "name": "Pitch Shift",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "unit": "st",
+      "hints": [
+        "integer"
+      ],
+      "group": "main"
+    },
+    {
+      "symbol": "mix",
+      "name": "Dry/Wet",
+      "min": 0,
+      "max": 100,
+      "def": 100,
+      "unit": "%",
+      "group": "main"
+    },
+    {
+      "symbol": "bypass",
+      "name": "Bypass",
+      "min": 0,
+      "max": 1,
+      "def": 0,
+      "hints": [
+        "boolean"
+      ],
+      "designation": "bypass",
+      "group": "main"
+    },
+    {
+      "symbol": "harmonics",
+      "name": "Harmonics",
+      "min": -24,
+      "max": 12,
+      "def": 0,
+      "unit": "dB",
+      "group": "tone"
+    },
+    {
+      "symbol": "noise",
+      "name": "Noise",
+      "min": -24,
+      "max": 12,
+      "def": 0,
+      "unit": "dB",
+      "group": "tone"
+    },
+    {
+      "symbol": "brightness",
+      "name": "Brightness",
+      "min": -100,
+      "max": 100,
+      "def": 0,
+      "unit": "%",
+      "group": "tone"
+    },
+    {
+      "symbol": "output_gain",
+      "name": "Output",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "unit": "dB",
+      "group": "tone"
+    },
+    {
+      "symbol": "input_gain",
+      "name": "Input Gain",
+      "min": -24,
+      "max": 24,
+      "def": 0,
+      "unit": "dB",
+      "group": "tracking"
+    },
+    {
+      "symbol": "gate",
+      "name": "Gate",
+      "min": -80,
+      "max": -10,
+      "def": -50,
+      "unit": "dB",
+      "group": "tracking"
+    },
+    {
+      "symbol": "pitch_smooth",
+      "name": "Pitch Smooth",
+      "min": 0,
+      "max": 100,
+      "def": 25,
+      "unit": "%",
+      "group": "tracking"
+    },
+    {
+      "symbol": "autotune",
+      "name": "Auto-Tune",
+      "min": 0,
+      "max": 100,
+      "def": 0,
+      "unit": "%",
+      "group": "tracking"
+    }
+  ],
+  "outputs": [
+    {
+      "symbol": "detected_pitch",
+      "name": "Detected Pitch",
+      "min": 0,
+      "max": 127,
+      "def": 0
+    },
+    {
+      "symbol": "pitch_conf",
+      "name": "Pitch Confidence",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "gate_open",
+      "name": "Gate Active",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "noise_ratio",
+      "name": "Noise Ratio",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_0",
+      "name": "Harmonic 1",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_1",
+      "name": "Harmonic 2",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_2",
+      "name": "Harmonic 3",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_3",
+      "name": "Harmonic 4",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_4",
+      "name": "Harmonic 5",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_5",
+      "name": "Harmonic 6",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_6",
+      "name": "Harmonic 7",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_7",
+      "name": "Harmonic 8",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_8",
+      "name": "Harmonic 9",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_9",
+      "name": "Harmonic 10",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_10",
+      "name": "Harmonic 11",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_11",
+      "name": "Harmonic 12",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_12",
+      "name": "Harmonic 13",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_13",
+      "name": "Harmonic 14",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_14",
+      "name": "Harmonic 15",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    },
+    {
+      "symbol": "harm_15",
+      "name": "Harmonic 16",
+      "min": 0,
+      "max": 1,
+      "def": 0
+    }
+  ],
+  "ui": {
+    "width": 640,
+    "height": 360
+  },
+  "widget": {
+    "half_height": false
+  },
+  "port_extras": {},
+  "ci": {
+    "debian": "trixie"
+  },
+  "package": {
+    "name": "Timbra",
+    "category": "Plugins"
+  }
+}

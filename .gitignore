@@ -1,0 +1,9 @@
+/bin/
+build/
+__pycache__/
+*.o
+*.d
+/models/
+*.tflite
+*.so
+

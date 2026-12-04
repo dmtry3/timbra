@@ -1,0 +1,11 @@
+title: "Timbra"
+icon: "Art/zui_control_widget_timbra.png"
+author: "dmtry3"
+license: "GPL-3.0-or-later"
+source_url: "https://github.com/dmtry3/timbra.git"
+size: "TODO (zyn_device.sh package)"
+content: "zynthian-plugins/lv2/timbra.lv2"
+description: "Real-time audio-to-audio neural timbre transfer using Magenta DDSP models.<br/>
+
+TODO: what it does and how to use it (from the help page), simple HTML.
+"
