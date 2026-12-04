@@ -111,7 +111,8 @@ public:
         if (userFrameSize_ < userHopSize_) userFrameSize_ = userHopSize_;
 
         downLpf_.configure(7200.0f, static_cast<float>(sampleRate_));
-        upLpf_.configure(7200.0f, static_cast<float>(sampleRate_));
+        upLpf1_.configure(6800.0f, static_cast<float>(sampleRate_));
+        upLpf2_.configure(6800.0f, static_cast<float>(sampleRate_));
 
         if (wasRunning) start();
     }
@@ -133,13 +134,17 @@ public:
         outputRing_.pushZeros(userHopSize_);
 
         downLpf_.reset();
-        upLpf_.reset();
+        upLpf1_.reset();
+        upLpf2_.reset();
         harmonicSynth_.reset();
         noiseSynth_.reset();
         smoothedMidi_ = 0.0f;
         heldMidi_ = 0.0f;
         heldLoudNorm_ = 0.0f;
         smoothedLoudNorm_ = 0.0f;
+        smoothedAmp_ = 0.0f;
+        smoothedHarm_.fill(0.0f);
+        smoothedNoise_.fill(0.0f);
         prevLoudDb_ = -80.0f;
         prevRawMidi_ = 0.0f;
         pitchLocked_ = false;
@@ -151,7 +156,7 @@ public:
         adsrEnv_ = 0.0f;
         prevAdsrEnv_ = 0.0f;
         confEnv_ = 0.0f;
-        prevUpsampleSample_ = 0.0f;
+        upHist_ = {0.0f, 0.0f, 0.0f};
 
         running_.store(true, std::memory_order_release);
         worker_ = std::thread(&DdspEngine::workerLoop, this);
@@ -412,15 +417,26 @@ private:
         SynthesisControls ctrl{};
         decoder_.call(synthF0Norm, activeLoudNorm, ctrl);
 
-        // 6. Harmonic + Noise synthesis at 16 kHz (320 samples) with smooth per-sample ADSR shaping.
+        // Smooth neural outputs (~25 ms EMA at 100 Hz) to eliminate frame-to-frame neural flutter/grain.
+        constexpr float kAmpSmooth  = 0.38f;
+        constexpr float kSpecSmooth = 0.34f;
+        smoothedAmp_ += (ctrl.amplitude - smoothedAmp_) * kAmpSmooth;
+        for (size_t i = 0; i < 60; ++i) {
+            smoothedHarm_[i] += (ctrl.harmonics[i] - smoothedHarm_[i]) * kSpecSmooth;
+        }
+        for (size_t i = 0; i < 65; ++i) {
+            smoothedNoise_[i] += (ctrl.noiseAmps[i] - smoothedNoise_[i]) * kSpecSmooth;
+        }
+
+        // 6. Harmonic + Noise synthesis at 16 kHz (160 samples) with smooth per-sample ADSR shaping.
         const float harmGain = dbToLin(params.harmonicsDb.load(std::memory_order_relaxed));
         const float noiseGain = dbToLin(params.noiseDb.load(std::memory_order_relaxed));
         const float brightNorm = std::clamp(params.brightness.load(std::memory_order_relaxed), -100.0f, 100.0f) * 0.01f;
 
         float displayHarm[16]{};
         const auto& harmAudio = harmonicSynth_.render(
-            ctrl.harmonics.data(), ctrl.amplitude * harmGain, synthF0Hz, brightNorm, displayHarm);
-        const auto& noiseAudio = noiseSynth_.render(ctrl.noiseAmps.data(), noiseGain);
+            smoothedHarm_.data(), smoothedAmp_ * harmGain, synthF0Hz, brightNorm, displayHarm);
+        const auto& noiseAudio = noiseSynth_.render(smoothedNoise_.data(), noiseGain);
 
         // Scale display bars by current ADSR envelope so the spectrum fades smoothly on Release.
         for (int i = 0; i < 16; ++i) displayHarm[i] *= adsrEnv_;
@@ -437,18 +453,39 @@ private:
             synthHop[i] = h + n;
         }
 
-        // 7. Upsample 320 samples @ 16 kHz -> userHopSize @ host SR with reconstruction LPF.
+        // 7. Upsample 160 samples @ 16 kHz -> userHopSize @ host SR using 4-point Hermite cubic
+        //    interpolation + 4th-order Butterworth LPF (6.8 kHz) to remove 16->48 kHz imaging grit.
+        auto getSample = [&](int idx) -> float {
+            if (idx < 0) {
+                const int hIdx = 3 + idx; // idx = -3,-2,-1 -> upHist_[0..2]
+                return upHist_[std::clamp(hIdx, 0, 2)];
+            }
+            return synthHop[std::min(static_cast<size_t>(idx), kModelHopSize - 1)];
+        };
+
         const double upRatio = static_cast<double>(kModelHopSize) / static_cast<double>(userHopSize_);
         for (size_t i = 0; i < userHopSize_; ++i) {
             const double pos = static_cast<double>(i) * upRatio;
-            const size_t idx = static_cast<size_t>(pos);
-            const float frac = static_cast<float>(pos - static_cast<double>(idx));
-            const float s0 = (idx == 0) ? prevUpsampleSample_ : synthHop[idx - 1];
-            const float s1 = (idx < kModelHopSize) ? synthHop[idx] : synthHop[kModelHopSize - 1];
-            const float interp = s0 + (s1 - s0) * frac;
-            userOutHop[i] = upLpf_.process(interp);
+            const int idx = static_cast<int>(pos);
+            const float t = static_cast<float>(pos - static_cast<double>(idx));
+
+            const float ym1 = getSample(idx - 2);
+            const float y0  = getSample(idx - 1);
+            const float y1  = getSample(idx);
+            const float y2  = getSample(idx + 1);
+
+            // 4-point Catmull-Rom / Hermite spline
+            const float c0 = y0;
+            const float c1 = 0.5f * (y1 - ym1);
+            const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+            const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+            const float cubic = ((c3 * t + c2) * t + c1) * t + c0;
+
+            userOutHop[i] = upLpf2_.process(upLpf1_.process(cubic));
         }
-        prevUpsampleSample_ = synthHop[kModelHopSize - 1];
+        upHist_[0] = synthHop[kModelHopSize - 3];
+        upHist_[1] = synthHop[kModelHopSize - 2];
+        upHist_[2] = synthHop[kModelHopSize - 1];
 
         // 8. Publish telemetry for ~30 Hz Zynthian widget.
         const bool showPitch = (gateState_ || adsrEnv_ > 0.02f) && procMidi > 1.0f;
@@ -471,7 +508,8 @@ private:
     SpscRingBuffer inputRing_;
     SpscRingBuffer outputRing_;
     BiquadLpf downLpf_;
-    BiquadLpf upLpf_;
+    BiquadLpf upLpf1_;
+    BiquadLpf upLpf2_;
     HarmonicSynth harmonicSynth_;
     NoiseSynth noiseSynth_;
 
@@ -485,6 +523,9 @@ private:
     float heldMidi_{0.0f};
     float heldLoudNorm_{0.0f};
     float smoothedLoudNorm_{0.0f};
+    float smoothedAmp_{0.0f};
+    std::array<float, 60> smoothedHarm_{};
+    std::array<float, 65> smoothedNoise_{};
     float prevLoudDb_{-80.0f};
     float prevRawMidi_{0.0f};
     bool  pitchLocked_{false};
@@ -496,7 +537,7 @@ private:
     float adsrEnv_{0.0f};
     float prevAdsrEnv_{0.0f};
     float confEnv_{0.0f};
-    float prevUpsampleSample_{0.0f};
+    std::array<float, 3> upHist_{0.0f, 0.0f, 0.0f};
 
     std::atomic<bool> running_{false};
     std::thread worker_;

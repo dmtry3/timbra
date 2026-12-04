@@ -11,25 +11,34 @@
 namespace timbra {
 
 // 65-band filtered white noise synthesizer matching Magenta DDSP-VST at 16 kHz (160-sample / 10 ms hop).
+// Uses 50%-overlapped Hann overlap-add (OLA) across 320-sample frames so consecutive 10 ms hops are
+// completely seamless with zero frame-boundary clicks or 100 Hz buzz.
 class NoiseSynth {
 public:
     static constexpr size_t kNumBands = 65;
     static constexpr size_t kIrSize = (kNumBands - 1) * 2; // 128
     static constexpr size_t kConvolveFftSize = 512;
     static constexpr size_t kHopSize = 160;
+    static constexpr size_t kOlaSize = kHopSize * 2;       // 320 (50% overlap)
 
     NoiseSynth() : irFft_(kIrSize), convFft_(kConvolveFftSize) {
-        // Zero-phase Hann window of length 128.
         const float twoPi = 6.28318530717958647692f;
+        // Zero-phase Hann window of length 128 for FIR smoothing.
         for (size_t i = 0; i < kIrSize; ++i) {
-            hann_[i] = 0.5f * (1.0f - std::cos(twoPi * static_cast<float>(i) / static_cast<float>(kIrSize)));
+            hannIr_[i] = 0.5f * (1.0f - std::cos(twoPi * static_cast<float>(i) / static_cast<float>(kIrSize)));
         }
-        std::rotate(hann_.begin(), hann_.begin() + (kIrSize / 2), hann_.end());
+        std::rotate(hannIr_.begin(), hannIr_.begin() + (kIrSize / 2), hannIr_.end());
+
+        // 50%-overlap Hann crossfade window of length 320 (sums to exact 1.0 when overlapped by 160).
+        for (size_t i = 0; i < kOlaSize; ++i) {
+            olaWin_[i] = 0.5f * (1.0f - std::cos(twoPi * static_cast<float>(i) / static_cast<float>(kOlaSize)));
+        }
         reset();
     }
 
     void reset() {
         rngState_ = 0x12345678u;
+        overlapTail_.fill(0.0f);
         output_.fill(0.0f);
     }
 
@@ -52,7 +61,7 @@ public:
         // 3. Apply zero-phase Hann window and rotate to causal form.
         std::array<float, kIrSize> ir{};
         for (size_t i = 0; i < kIrSize; ++i) {
-            ir[i] = irBuf_[i].real() * hann_[i];
+            ir[i] = irBuf_[i].real() * hannIr_[i];
         }
         std::rotate(ir.begin(), ir.begin() + (kIrSize / 2), ir.end());
 
@@ -73,17 +82,18 @@ public:
         }
         convFft_.transform(noiseSpec_.data(), true);
 
-        // 5. Compensate linear-phase group delay ((128 - 1) / 2 - 1 = 62) and crop 320 samples.
+        // 5. Delay-compensated 320-sample frame with 50% Hann overlap-add (seamless hops!).
         const size_t delay = (kIrSize - 1) / 2 - 1;
         for (size_t i = 0; i < kHopSize; ++i) {
-            output_[i] = noiseSpec_[delay + i].real();
+            const float head = noiseSpec_[delay + i].real() * olaWin_[i];
+            output_[i] = overlapTail_[i] + head;
+            overlapTail_[i] = noiseSpec_[delay + kHopSize + i].real() * olaWin_[kHopSize + i];
         }
         return output_;
     }
 
 private:
     float nextWhite() {
-        // Fast xorshift32 PRNG in [-1, 1].
         uint32_t x = rngState_;
         x ^= x << 13;
         x ^= x >> 17;
@@ -95,7 +105,9 @@ private:
     MiniFFT irFft_;
     MiniFFT convFft_;
     uint32_t rngState_{0x12345678u};
-    std::array<float, kIrSize> hann_{};
+    std::array<float, kIrSize> hannIr_{};
+    std::array<float, kOlaSize> olaWin_{};
+    std::array<float, kHopSize> overlapTail_{};
     std::array<std::complex<float>, kIrSize> irBuf_{};
     std::array<std::complex<float>, kConvolveFftSize> irSpec_{};
     std::array<std::complex<float>, kConvolveFftSize> noiseSpec_{};
