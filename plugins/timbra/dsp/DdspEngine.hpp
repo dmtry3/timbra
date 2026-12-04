@@ -140,6 +140,10 @@ public:
         heldMidi_ = 0.0f;
         heldLoudNorm_ = 0.0f;
         smoothedLoudNorm_ = 0.0f;
+        prevLoudDb_ = -80.0f;
+        prevRawMidi_ = 0.0f;
+        pitchLocked_ = false;
+        onsetWaitFrames_ = 0;
         midiHist_ = {0.0f, 0.0f, 0.0f};
         midiHistCount_ = 0;
         gateState_ = false;
@@ -303,7 +307,7 @@ private:
         AudioFeatures feat{};
         featureExtractor_.call(modelFrame.data(), feat);
 
-        // 3. Gate with 3 dB hysteresis + ADSR envelope (20 ms frame step).
+        // 3. Gate with 3 dB hysteresis + guitar pick onset re-trigger + ADSR envelope (20 ms frame step).
         const float gateThresh = params.gateDb.load(std::memory_order_relaxed);
         const bool wasOpen = gateState_;
         if (!gateState_ && feat.loudnessDb > gateThresh) {
@@ -312,27 +316,109 @@ private:
             gateState_ = false;
         }
 
+        const float dLoudDb = feat.loudnessDb - prevLoudDb_;
+        prevLoudDb_ = feat.loudnessDb;
+
+        // Detect a fresh note: either gate just opened, or a strong pick transient while gate is already open.
+        const bool pickRetrigger = gateState_ && wasOpen && (dLoudDb > 7.5f) && (feat.loudnessDb > gateThresh + 4.0f);
+        const bool noteOnset = (gateState_ && !wasOpen) || pickRetrigger;
+
         const float attackMs   = std::clamp(params.attackMs.load(std::memory_order_relaxed), 1.0f, 2000.0f);
         const float decayMs    = std::clamp(params.decayMs.load(std::memory_order_relaxed), 10.0f, 2000.0f);
         const float sustainLvl = std::clamp(params.sustainPct.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
         const float releaseMs  = std::clamp(params.releaseMs.load(std::memory_order_relaxed), 10.0f, 3000.0f);
         constexpr float kFrameMs = 20.0f;
 
-        if (gateState_ && !wasOpen) {
-            adsrStage_ = AdsrStage::Attack;
+        if (noteOnset) {
+            // Clear stale pitch history so previous note never causes a glide on the new attack.
+            midiHistCount_ = 0;
+            pitchLocked_ = false;
+            onsetWaitFrames_ = 0;
+            if (!wasOpen) {
+                adsrStage_ = AdsrStage::Attack;
+            } else {
+                // Soft re-attack on picked consecutive note (dip slightly only if attack is audible).
+                adsrStage_ = AdsrStage::Attack;
+                if (attackMs > 25.0f) adsrEnv_ *= 0.55f;
+            }
         } else if (!gateState_ && wasOpen) {
             adsrStage_ = AdsrStage::Release;
-            // Latch last clean pitch & loudness so Release tail rings out without jumping to room noise.
             if (smoothedMidi_ > 1.0f) heldMidi_ = smoothedMidi_;
             heldLoudNorm_ = std::max(smoothedLoudNorm_, 0.25f);
         }
 
+        // 4. Pitch tracking with onset stability lock, median glitch guard, and interval-aware smoothing.
+        const float rawMidi = hzToMidi(feat.f0Hz);
+        const bool validPitch = (feat.f0Hz >= 25.0f && feat.f0Hz <= 4200.0f && gateState_);
+
+        const float confTarget = validPitch ? std::clamp((feat.loudnessDb - (gateThresh - 6.0f)) / 24.0f, 0.0f, 1.0f) : 0.0f;
+        confEnv_ += (confTarget - confEnv_) * 0.45f;
+
+        float activeLoudNorm = heldLoudNorm_;
+        if (validPitch) {
+            if (!pitchLocked_) {
+                ++onsetWaitFrames_;
+                // Lock onto the new note as soon as 2 consecutive frames agree within 1.5 st
+                // (or after 3 frames max = 60 ms so we never stall).
+                const bool stable = (onsetWaitFrames_ >= 2) && (std::fabs(rawMidi - prevRawMidi_) < 1.5f);
+                if (stable || onsetWaitFrames_ >= 3) {
+                    pitchLocked_ = true;
+                    smoothedMidi_ = rawMidi;
+                    heldMidi_ = rawMidi;
+                    midiHist_ = {rawMidi, rawMidi, rawMidi};
+                    midiHistCount_ = 3;
+                }
+            } else {
+                // 3-frame median filter eliminates single-frame octave/transient spikes.
+                midiHist_[0] = midiHist_[1];
+                midiHist_[1] = midiHist_[2];
+                midiHist_[2] = rawMidi;
+                if (midiHistCount_ < 3) ++midiHistCount_;
+
+                float medMidi = rawMidi;
+                if (midiHistCount_ >= 3) {
+                    float a = midiHist_[0], b = midiHist_[1], c = midiHist_[2];
+                    if (a > b) std::swap(a, b);
+                    if (b > c) std::swap(b, c);
+                    if (a > b) std::swap(a, b);
+                    medMidi = b;
+                }
+
+                const float smoothPct = std::clamp(params.pitchSmooth.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
+                const float jumpSt = std::fabs(medMidi - smoothedMidi_);
+
+                // Interval-aware smoothing:
+                // - Small pitch changes (< 2.5 st, vibrato/bends): smooth with pitchSmooth.
+                // - Distinct note jumps (>= 2.5 st): snap cleanly unless user explicitly cranks pitchSmooth > 80% for portamento.
+                if (smoothedMidi_ <= 1.0f || smoothPct <= 0.01f || (jumpSt >= 2.5f && smoothPct < 0.80f)) {
+                    smoothedMidi_ = medMidi;
+                } else {
+                    const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.88f;
+                    smoothedMidi_ += (medMidi - smoothedMidi_) * alpha;
+                }
+                heldMidi_ = smoothedMidi_;
+            }
+            prevRawMidi_ = rawMidi;
+
+            // Gentle loudness smoothing for expressive, steady bowing/breath.
+            smoothedLoudNorm_ += (feat.loudnessNorm - smoothedLoudNorm_) * 0.55f;
+            activeLoudNorm = smoothedLoudNorm_;
+        } else if (adsrStage_ == AdsrStage::Release) {
+            smoothedMidi_ = heldMidi_;
+            activeLoudNorm = heldLoudNorm_;
+        }
+
+        // Advance ADSR (hold Attack at 0 during the 1-2 frame pick-transient settle so bogus pitch is muted).
         prevAdsrEnv_ = adsrEnv_;
         switch (adsrStage_) {
         case AdsrStage::Idle:
             adsrEnv_ = 0.0f;
             break;
         case AdsrStage::Attack: {
+            if (!pitchLocked_ && !wasOpen) {
+                adsrEnv_ = 0.0f;
+                break;
+            }
             const float step = kFrameMs / std::max(attackMs, 1.0f);
             adsrEnv_ += step;
             if (adsrEnv_ >= 1.0f) {
@@ -362,48 +448,6 @@ private:
             }
             break;
         }
-        }
-
-        // 4. Pitch tracking with 3-frame median glitch guard, smoothing, auto-tune, pitch hold on Release.
-        const float rawMidi = hzToMidi(feat.f0Hz);
-        const bool validPitch = (feat.f0Hz >= 25.0f && feat.f0Hz <= 4200.0f && gateState_);
-
-        const float confTarget = validPitch ? std::clamp((feat.loudnessDb - (gateThresh - 6.0f)) / 24.0f, 0.0f, 1.0f) : 0.0f;
-        confEnv_ += (confTarget - confEnv_) * 0.45f;
-
-        float activeLoudNorm = heldLoudNorm_;
-        if (validPitch) {
-            // 3-frame median filter eliminates single-frame octave/transient spikes.
-            midiHist_[0] = midiHist_[1];
-            midiHist_[1] = midiHist_[2];
-            midiHist_[2] = rawMidi;
-            if (midiHistCount_ < 3) ++midiHistCount_;
-
-            float medMidi = rawMidi;
-            if (midiHistCount_ >= 3) {
-                float a = midiHist_[0], b = midiHist_[1], c = midiHist_[2];
-                if (a > b) std::swap(a, b);
-                if (b > c) std::swap(b, c);
-                if (a > b) std::swap(a, b);
-                medMidi = b;
-            }
-
-            const float smoothPct = std::clamp(params.pitchSmooth.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
-            if (smoothedMidi_ <= 1.0f || (!wasOpen && gateState_) || smoothPct <= 0.01f) {
-                smoothedMidi_ = medMidi;
-            } else {
-                const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.88f;
-                smoothedMidi_ += (medMidi - smoothedMidi_) * alpha;
-            }
-            heldMidi_ = smoothedMidi_;
-
-            // Gentle loudness smoothing for expressive, steady bowing/breath.
-            smoothedLoudNorm_ += (feat.loudnessNorm - smoothedLoudNorm_) * 0.55f;
-            activeLoudNorm = smoothedLoudNorm_;
-        } else if (adsrStage_ == AdsrStage::Release) {
-            // Hold last clean note while ADSR fades out smoothly.
-            smoothedMidi_ = heldMidi_;
-            activeLoudNorm = heldLoudNorm_;
         }
 
         float procMidi = smoothedMidi_;
@@ -497,6 +541,10 @@ private:
     float heldMidi_{0.0f};
     float heldLoudNorm_{0.0f};
     float smoothedLoudNorm_{0.0f};
+    float prevLoudDb_{-80.0f};
+    float prevRawMidi_{0.0f};
+    bool  pitchLocked_{false};
+    int   onsetWaitFrames_{0};
     std::array<float, 3> midiHist_{0.0f, 0.0f, 0.0f};
     int   midiHistCount_{0};
     bool  gateState_{false};

@@ -78,8 +78,15 @@ public:
             }
         }
 
-        const float startF0 = hasPrevF0_ ? prevF0_ : f0Hz;
-        hasPrevF0_ = true;
+        // Avoid audible 20 ms frequency-sweep chirp on large note jumps (> ~2.5 semitones) or fresh starts.
+        float startF0 = hasPrevF0_ ? prevF0_ : f0Hz;
+        if (hasPrevF0_ && prevF0_ > 1.0f && f0Hz > 1.0f) {
+            const float ratio = (f0Hz > prevF0_) ? (f0Hz / prevF0_) : (prevF0_ / f0Hz);
+            if (ratio > 1.15f) {
+                startF0 = f0Hz;
+            }
+        }
+        hasPrevF0_ = (f0Hz > 1.0f);
         prevF0_ = f0Hz;
 
         const float twoPi = 6.28318530717958647692f;
