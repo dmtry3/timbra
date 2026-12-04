@@ -59,6 +59,12 @@ struct TfliteApi {
             candidates.push_back(bundleDir + "/models/libtensorflowlite_c.so");
         }
         candidates.push_back("/zynthian/zynthian-my-data/files/timbra/libtensorflowlite_c.so");
+        candidates.push_back("libtensorflow-lite.so.2.20.0");
+        candidates.push_back("libtensorflow-lite.so.2.14.1");
+        candidates.push_back("libtensorflow-lite.so");
+        candidates.push_back("/usr/lib/aarch64-linux-gnu/libtensorflow-lite.so.2.20.0");
+        candidates.push_back("/usr/lib/aarch64-linux-gnu/libtensorflow-lite.so.2.14.1");
+        candidates.push_back("/usr/lib/aarch64-linux-gnu/libtensorflow-lite.so");
         candidates.push_back("/usr/local/lib/libtensorflowlite_c.so");
         candidates.push_back("/usr/lib/libtensorflowlite_c.so");
         candidates.push_back("libtensorflowlite_c.so");
