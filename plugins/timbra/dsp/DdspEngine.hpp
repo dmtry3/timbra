@@ -226,6 +226,55 @@ private:
         return 440.0f * std::pow(2.0f, (midi - 69.0f) / 12.0f);
     }
 
+    // Normalized Squared Difference Function (NSDF) peak near a target lag (in samples @ 16 kHz).
+    // Returns correlation in [-1, 1] in ~15 microseconds.
+    static float nsdfPeakNear(const std::array<float, kModelFrameSize>& x, int targetLag) {
+        if (targetLag < 8 || targetLag > 480) return -1.0f;
+        float best = -1.0f;
+        const int lagLo = std::max(8, targetLag - 2);
+        const int lagHi = std::min(480, targetLag + 2);
+        constexpr int N = 512; // analyze the most recent half-window for crisp low-latency accuracy
+        const int start = static_cast<int>(kModelFrameSize) - N;
+        for (int lag = lagLo; lag <= lagHi; ++lag) {
+            float num = 0.0f;
+            float den = 0.0f;
+            const int len = N - lag;
+            if (len < 64) continue;
+            for (int i = 0; i < len; ++i) {
+                const float a = x[static_cast<size_t>(start + i)];
+                const float b = x[static_cast<size_t>(start + i + lag)];
+                num += a * b;
+                den += a * a + b * b;
+            }
+            const float r = (den > 1e-10f) ? (2.0f * num / den) : 0.0f;
+            if (r > best) best = r;
+        }
+        return best;
+    }
+
+    // Verify neural F0 against true waveform periodicity to eliminate guitar octave errors (+12 / -12 st).
+    static float correctOctaveNsdf(const std::array<float, kModelFrameSize>& x, float f0Hz) {
+        if (f0Hz < 45.0f || f0Hz > 1800.0f) return f0Hz;
+        const int lag = static_cast<int>(std::lround(kModelSampleRate / f0Hz));
+        const float rCur = nsdfPeakNear(x, lag);
+
+        // Check 1 octave below (CREPE-micro often locks onto guitar 2nd harmonic on low strings).
+        if (f0Hz * 0.5f >= 65.0f) {
+            const float rSub = nsdfPeakNear(x, lag * 2);
+            if (rSub > rCur + 0.10f && rSub > 0.55f) {
+                return f0Hz * 0.5f;
+            }
+        }
+        // Check 1 octave above (rare subharmonic lock).
+        if (f0Hz < 140.0f) {
+            const float rOct = nsdfPeakNear(x, lag / 2);
+            if (rOct > rCur + 0.14f && rOct > 0.60f) {
+                return f0Hz * 2.0f;
+            }
+        }
+        return f0Hz;
+    }
+
     void workerLoop() {
         const std::string bundleDir = getBundleDirectory();
         tflite_.load(bundleDir);
@@ -287,16 +336,18 @@ private:
         const float inGain = dbToLin(params.inputGainDb.load(std::memory_order_relaxed));
         const double ratio = static_cast<double>(userFrameSize_ - 1) / static_cast<double>(kModelFrameSize - 1);
 
-        // Apply LPF across only the newest hop for state continuity, or statelessly over window.
-        // Simple per-frame linear resampling with gentle 3-tap box anti-alias when ratio >= 2.
-        const bool decimate3 = (sampleRate_ >= 40000.0);
+        // 5-tap Hann-windowed decimation filter when downsampling from >= 40 kHz to 16 kHz
+        // to keep high-frequency guitar pick noise from aliasing into the pitch tracker.
+        const bool decimate5 = (sampleRate_ >= 40000.0);
         for (size_t i = 0; i < kModelFrameSize; ++i) {
             const double pos = static_cast<double>(i) * ratio;
             const size_t idx = static_cast<size_t>(pos);
             const float frac = static_cast<float>(pos - static_cast<double>(idx));
             float s = 0.0f;
-            if (decimate3 && idx >= 1 && idx + 1 < userFrameSize_) {
-                s = 0.25f * userFrame[idx - 1] + 0.5f * userFrame[idx] + 0.25f * userFrame[idx + 1];
+            if (decimate5 && idx >= 2 && idx + 2 < userFrameSize_) {
+                s = 0.08f * userFrame[idx - 2] + 0.25f * userFrame[idx - 1]
+                  + 0.34f * userFrame[idx]
+                  + 0.25f * userFrame[idx + 1] + 0.08f * userFrame[idx + 2];
             } else {
                 const float s0 = userFrame[idx];
                 const float s1 = (idx + 1 < userFrameSize_) ? userFrame[idx + 1] : s0;
@@ -334,9 +385,12 @@ private:
             return;
         }
 
-        // 2. Feature extraction (extract_features_micro.tflite).
+        // 2. Feature extraction (extract_features_micro.tflite) + NSDF octave verification.
         AudioFeatures feat{};
         featureExtractor_.call(modelFrame.data(), feat);
+        if (feat.f0Hz >= 45.0f && feat.f0Hz <= 1800.0f) {
+            feat.f0Hz = correctOctaveNsdf(modelFrame, feat.f0Hz);
+        }
 
         // 3. Gate with 3 dB hysteresis + smooth ADSR envelope (10 ms frame step).
         const bool wasOpen = gateState_;

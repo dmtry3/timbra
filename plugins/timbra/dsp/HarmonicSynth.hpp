@@ -123,10 +123,13 @@ public:
             }
             prevPhase_ = newPhase;
         } else {
+            // Magenta DDSP-VST midwayLerp: interpolate smoothly over the first half of the hop
+            // and hold the target over the second half to eliminate swooping artifacts.
             const float startF0 = (hasPrevF0_ && prevF0_ > 1.0f) ? prevF0_ : f0Hz;
             float phase = prevPhase_;
+            const float invHalfHop = 2.0f * invHop;
             for (size_t n = 0; n < kHopSize; ++n) {
-                const float t = static_cast<float>(n) * invHop;
+                const float t = std::min(1.0f, static_cast<float>(n) * invHalfHop);
                 const float f = startF0 + (f0Hz - startF0) * t;
                 phase += f * invSr;
                 if (phase >= twoPi) phase -= twoPi * std::floor(phase / twoPi);
