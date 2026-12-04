@@ -227,22 +227,24 @@ private:
     }
 
     // Normalized Squared Difference Function (NSDF) peak near a target lag (in samples @ 16 kHz).
-    // Returns correlation in [-1, 1] in ~15 microseconds.
+    // Uses a fixed 256-sample comparison window anchored at the newest samples so different lags
+    // always evaluate the exact same audio segment (zero window-length bias on attacks).
     static float nsdfPeakNear(const std::array<float, kModelFrameSize>& x, int targetLag) {
-        if (targetLag < 8 || targetLag > 480) return -1.0f;
+        constexpr int kWin = 256;
+        constexpr int kEnd = static_cast<int>(kModelFrameSize);
+        if (targetLag < 8 || targetLag > (kEnd - kWin)) return -1.0f;
+
         float best = -1.0f;
         const int lagLo = std::max(8, targetLag - 2);
-        const int lagHi = std::min(480, targetLag + 2);
-        constexpr int N = 512; // analyze the most recent half-window for crisp low-latency accuracy
-        const int start = static_cast<int>(kModelFrameSize) - N;
+        const int lagHi = std::min(kEnd - kWin, targetLag + 2);
+        const int baseStart = kEnd - kWin;
+
         for (int lag = lagLo; lag <= lagHi; ++lag) {
             float num = 0.0f;
             float den = 0.0f;
-            const int len = N - lag;
-            if (len < 64) continue;
-            for (int i = 0; i < len; ++i) {
-                const float a = x[static_cast<size_t>(start + i)];
-                const float b = x[static_cast<size_t>(start + i + lag)];
+            for (int i = 0; i < kWin; ++i) {
+                const float a = x[static_cast<size_t>(baseStart + i)];
+                const float b = x[static_cast<size_t>(baseStart + i - lag)];
                 num += a * b;
                 den += a * a + b * b;
             }
@@ -252,23 +254,23 @@ private:
         return best;
     }
 
-    // Verify neural F0 against true waveform periodicity to eliminate guitar octave errors (+12 / -12 st).
+    // Verify neural F0 against true waveform periodicity.
+    // Only drops an octave when lag correlation is clearly weak (< 0.65) AND 2*lag is strongly periodic (> 0.72),
+    // preventing any false octave-down dips on note attacks.
     static float correctOctaveNsdf(const std::array<float, kModelFrameSize>& x, float f0Hz) {
         if (f0Hz < 45.0f || f0Hz > 1800.0f) return f0Hz;
         const int lag = static_cast<int>(std::lround(kModelSampleRate / f0Hz));
         const float rCur = nsdfPeakNear(x, lag);
 
-        // Check 1 octave below (CREPE-micro often locks onto guitar 2nd harmonic on low strings).
-        if (f0Hz * 0.5f >= 65.0f) {
+        if (f0Hz * 0.5f >= 65.0f && rCur < 0.65f) {
             const float rSub = nsdfPeakNear(x, lag * 2);
-            if (rSub > rCur + 0.10f && rSub > 0.55f) {
+            if (rSub > 0.72f && rSub > rCur + 0.22f) {
                 return f0Hz * 0.5f;
             }
         }
-        // Check 1 octave above (rare subharmonic lock).
-        if (f0Hz < 140.0f) {
+        if (f0Hz < 140.0f && rCur < 0.65f) {
             const float rOct = nsdfPeakNear(x, lag / 2);
-            if (rOct > rCur + 0.14f && rOct > 0.60f) {
+            if (rOct > 0.75f && rOct > rCur + 0.22f) {
                 return f0Hz * 2.0f;
             }
         }
