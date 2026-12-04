@@ -147,6 +147,8 @@ public:
         smoothedNoise_.fill(0.0f);
         pendingJumpMidi_ = 0.0f;
         pendingJumpFrames_ = 0;
+        noteAgeFrames_ = 0;
+        noteLocked_ = false;
         prevLoudDb_ = -80.0f;
         lastOutSample_ = 0.0f;
         gateState_ = false;
@@ -410,13 +412,17 @@ private:
 
         if (gateState_ && !wasOpen) {
             adsrStage_ = AdsrStage::Attack;
+            noteAgeFrames_ = 0;
+            noteLocked_ = false;
+            pendingJumpFrames_ = 0;
         } else if (!gateState_ && wasOpen) {
             adsrStage_ = AdsrStage::Release;
+            noteLocked_ = false;
             if (smoothedMidi_ > 1.0f) heldMidi_ = smoothedMidi_;
             heldLoudNorm_ = std::max(smoothedLoudNorm_, 0.25f);
         }
 
-        // 4. Low-latency pitch tracking: snap cleanly on fresh notes & big jumps, smooth bends/vibrato.
+        // 4. Low-latency pitch tracking with attack periodicity lock & sustain octave guard.
         const float rawMidi = hzToMidi(feat.f0Hz);
         const bool validPitch = (feat.f0Hz >= 25.0f && feat.f0Hz <= 4200.0f && gateState_);
 
@@ -428,53 +434,69 @@ private:
 
         float activeLoudNorm = feat.loudnessNorm;
         if (validPitch) {
+            ++noteAgeFrames_;
             const float smoothPct = std::clamp(params.pitchSmooth.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
-            const float signedJump = rawMidi - smoothedMidi_;
-            const float jumpSt = std::fabs(signedJump);
 
-            // Detect classic guitar harmonic/octave tracking errors (+12, -12, +19, +24 st).
-            const bool isHarmonicError =
-                (std::fabs(signedJump - 12.0f) < 1.35f) ||
-                (std::fabs(signedJump + 12.0f) < 1.35f) ||
-                (std::fabs(signedJump - 19.0f) < 1.35f) ||
-                (std::fabs(signedJump - 24.0f) < 1.35f);
-
-            if (!wasOpen || smoothedMidi_ <= 1.0f) {
-                // Fresh note after silence: snap cleanly.
-                smoothedMidi_ = rawMidi;
-                pendingJumpFrames_ = 0;
-            } else if (jumpSt >= 2.0f) {
-                // On a decaying/sustaining guitar string (loudness not rising), reject octave/harmonic
-                // jumps unless they hold steadily for 12 frames (120 ms).
-                // On a real newly picked note (dLoudDb > +2.5 dB) or non-harmonic interval, confirm in 2 frames (20 ms).
-                const bool freshPick = (dLoudDb > 2.5f);
-                const int requiredFrames = (isHarmonicError && !freshPick) ? 12 : 2;
-
-                if (pendingJumpFrames_ > 0 && std::fabs(rawMidi - pendingJumpMidi_) < 1.5f) {
-                    ++pendingJumpFrames_;
-                    if (pendingJumpFrames_ >= requiredFrames) {
-                        if (smoothPct < 0.80f) {
-                            smoothedMidi_ = rawMidi;
-                        } else {
-                            const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
-                            smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
-                        }
-                        pendingJumpFrames_ = 0;
-                    }
-                } else {
-                    pendingJumpMidi_ = rawMidi;
-                    pendingJumpFrames_ = 1;
+            // On fresh note onset, wait up to 2 frames (20 ms) until the 64 ms window actually contains
+            // periodic string vibration (NSDF >= 0.45), so half-empty attack windows never trigger an octave-down glitch.
+            if (!noteLocked_) {
+                const int lag = static_cast<int>(std::lround(kModelSampleRate / std::max(feat.f0Hz, 40.0f)));
+                const float rNow = nsdfPeakNear(modelFrame, lag);
+                if (rNow >= 0.45f || noteAgeFrames_ >= 3) {
+                    noteLocked_ = true;
+                    smoothedMidi_ = rawMidi;
+                    heldMidi_ = rawMidi;
+                    pendingJumpFrames_ = 0;
                 }
             } else {
-                pendingJumpFrames_ = 0;
-                if (smoothPct <= 0.01f) {
+                const float signedJump = rawMidi - smoothedMidi_;
+                const float jumpSt = std::fabs(signedJump);
+
+                // Only apply sustain harmonic-error rejection AFTER the attack has settled (noteAgeFrames_ > 8 = 80 ms),
+                // so genuine attack pitch corrections are NEVER delayed!
+                const bool isHarmonicError =
+                    (noteAgeFrames_ > 8) && (
+                        (std::fabs(signedJump - 12.0f) < 1.35f) ||
+                        (std::fabs(signedJump + 12.0f) < 1.35f) ||
+                        (std::fabs(signedJump - 19.0f) < 1.35f) ||
+                        (std::fabs(signedJump - 24.0f) < 1.35f));
+
+                if (smoothedMidi_ <= 1.0f) {
                     smoothedMidi_ = rawMidi;
+                    pendingJumpFrames_ = 0;
+                } else if (jumpSt >= 2.0f) {
+                    const bool freshPick = (dLoudDb > 2.5f);
+                    const int requiredFrames = (isHarmonicError && !freshPick) ? 10 : (noteAgeFrames_ <= 6 ? 1 : 2);
+
+                    if (requiredFrames <= 1) {
+                        smoothedMidi_ = rawMidi;
+                        pendingJumpFrames_ = 0;
+                    } else if (pendingJumpFrames_ > 0 && std::fabs(rawMidi - pendingJumpMidi_) < 1.5f) {
+                        ++pendingJumpFrames_;
+                        if (pendingJumpFrames_ >= requiredFrames) {
+                            if (smoothPct < 0.80f) {
+                                smoothedMidi_ = rawMidi;
+                            } else {
+                                const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
+                                smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                            }
+                            pendingJumpFrames_ = 0;
+                        }
+                    } else {
+                        pendingJumpMidi_ = rawMidi;
+                        pendingJumpFrames_ = 1;
+                    }
                 } else {
-                    const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
-                    smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                    pendingJumpFrames_ = 0;
+                    if (smoothPct <= 0.01f) {
+                        smoothedMidi_ = rawMidi;
+                    } else {
+                        const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
+                        smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                    }
                 }
+                heldMidi_ = smoothedMidi_;
             }
-            heldMidi_ = smoothedMidi_;
 
             // Gentle guitar-friendly sustain leveling so bowed/wind instruments sing evenly as the string decays.
             const float shapedLoud = std::pow(std::clamp(feat.loudnessNorm, 0.0f, 1.0f), 0.82f);
@@ -486,13 +508,17 @@ private:
             activeLoudNorm = heldLoudNorm_;
         }
 
-        // Advance ADSR smoothly at 10 ms frame rate.
+        // Advance ADSR smoothly at 10 ms frame rate (wait 1-2 frames if fresh attack hasn't locked periodic pitch yet).
         prevAdsrEnv_ = adsrEnv_;
         switch (adsrStage_) {
         case AdsrStage::Idle:
             adsrEnv_ = 0.0f;
             break;
         case AdsrStage::Attack: {
+            if (!noteLocked_) {
+                adsrEnv_ = 0.0f;
+                break;
+            }
             const float step = kFrameMs / std::max(attackMs, 1.0f);
             adsrEnv_ += step;
             if (adsrEnv_ >= 1.0f) {
@@ -651,6 +677,8 @@ private:
     std::array<float, 65> smoothedNoise_{};
     float pendingJumpMidi_{0.0f};
     int   pendingJumpFrames_{0};
+    int   noteAgeFrames_{0};
+    bool  noteLocked_{false};
     float prevLoudDb_{-80.0f};
     float lastOutSample_{0.0f};
     bool  gateState_{false};
