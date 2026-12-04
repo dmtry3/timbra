@@ -8,11 +8,11 @@
 
 namespace timbra {
 
-// 60-harmonic additive synthesizer matching Magenta DDSP-VST at 16 kHz (320-sample hop).
+// 60-harmonic additive synthesizer matching Magenta DDSP-VST at 16 kHz (160-sample / 10 ms hop).
 class HarmonicSynth {
 public:
     static constexpr size_t kNumHarmonics = 60;
-    static constexpr size_t kHopSize = 320;
+    static constexpr size_t kHopSize = 160;
     static constexpr float  kSampleRate = 16000.0f;
 
     HarmonicSynth() {

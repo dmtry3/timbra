@@ -10,13 +10,13 @@
 
 namespace timbra {
 
-// 65-band filtered white noise synthesizer matching Magenta DDSP-VST at 16 kHz (320-sample hop).
+// 65-band filtered white noise synthesizer matching Magenta DDSP-VST at 16 kHz (160-sample / 10 ms hop).
 class NoiseSynth {
 public:
     static constexpr size_t kNumBands = 65;
     static constexpr size_t kIrSize = (kNumBands - 1) * 2; // 128
     static constexpr size_t kConvolveFftSize = 512;
-    static constexpr size_t kHopSize = 320;
+    static constexpr size_t kHopSize = 160;
 
     NoiseSynth() : irFft_(kIrSize), convFft_(kConvolveFftSize) {
         // Zero-phase Hann window of length 128.
