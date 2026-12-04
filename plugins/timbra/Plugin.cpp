@@ -126,6 +126,18 @@ protected:
         case kParamAutotune:
             fEngine.params.autotune.store(value, std::memory_order_relaxed);
             break;
+        case kParamAttack:
+            fEngine.params.attackMs.store(value, std::memory_order_relaxed);
+            break;
+        case kParamDecay:
+            fEngine.params.decayMs.store(value, std::memory_order_relaxed);
+            break;
+        case kParamSustain:
+            fEngine.params.sustainPct.store(value, std::memory_order_relaxed);
+            break;
+        case kParamRelease:
+            fEngine.params.releaseMs.store(value, std::memory_order_relaxed);
+            break;
         default:
             break;
         }
@@ -237,6 +249,10 @@ private:
         fEngine.params.gateDb.store(fValues[kParamGate], std::memory_order_relaxed);
         fEngine.params.pitchSmooth.store(fValues[kParamPitchSmooth], std::memory_order_relaxed);
         fEngine.params.autotune.store(fValues[kParamAutotune], std::memory_order_relaxed);
+        fEngine.params.attackMs.store(fValues[kParamAttack], std::memory_order_relaxed);
+        fEngine.params.decayMs.store(fValues[kParamDecay], std::memory_order_relaxed);
+        fEngine.params.sustainPct.store(fValues[kParamSustain], std::memory_order_relaxed);
+        fEngine.params.releaseMs.store(fValues[kParamRelease], std::memory_order_relaxed);
     }
 
     float fValues[kParamCount];

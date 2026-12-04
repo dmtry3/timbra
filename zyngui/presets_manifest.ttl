@@ -1,0 +1,75 @@
+@prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
+@prefix pset: <http://lv2plug.in/ns/ext/presets#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://zynthian.org/plugins/timbra#preset_solo_violin>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "01 Solo Violin" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_legato_violin>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "02 Legato Violin" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_concert_flute>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "03 Concert Flute" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_jazz_saxophone>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "04 Jazz Saxophone" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_warm_trumpet>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "05 Warm Trumpet" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_plucked_sitar>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "06 Plucked Sitar" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_clarinet_wood>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "07 Clarinet Wood" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_bassoon_chamber>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "08 Bassoon Chamber" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_trombone_brass>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "09 Trombone Brass" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_deep_tuba>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "10 Deep Tuba (-1 oct)" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_melodica_lead>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "11 Melodica Lead" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_choir_vowels>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "12 Choir Vowels Pad" ;
+	rdfs:seeAlso <presets.ttl> .

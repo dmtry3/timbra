@@ -63,6 +63,20 @@ def main():
         with open(manifest, "w") as f:
             f.write(ttl)
 
+    # Factory LV2 presets (presets.ttl + presets_manifest.ttl)
+    presets_src = os.path.join(zdir, "presets.ttl")
+    presets_man = os.path.join(zdir, "presets_manifest.ttl")
+    if os.path.isfile(presets_src) and os.path.isfile(presets_man):
+        shutil.copy2(presets_src, os.path.join(bundle, "presets.ttl"))
+        with open(manifest) as f:
+            ttl = f.read()
+        pmark = "# --- factory presets (added by tools/zyngui_bundle.py) ---"
+        if pmark not in ttl:
+            with open(presets_man) as f:
+                ttl = ttl.rstrip("\n") + f"\n\n{pmark}\n" + f.read()
+            with open(manifest, "w") as f:
+                f.write(ttl)
+
     # Port & group extras
     extras_path = os.path.join(zdir, "port_extras.json")
     if os.path.isfile(extras_path):

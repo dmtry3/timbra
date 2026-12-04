@@ -29,6 +29,10 @@ Pages = port groups, 4 controls per page in zynthian. Symbols are stable API.
 | Tracking | `gate` | Gate | -80..-10 | -50 | dB | float | Silence threshold below which synthesis fades out |
 | Tracking | `pitch_smooth` | Pitch Smooth | 0..100 | 25 | % | float | F0 smoothing / portamento |
 | Tracking | `autotune` | Auto-Tune | 0..100 | 0 | % | float | Pull detected pitch toward nearest semitone |
+| Envelope | `attack` | Attack | 1..2000 | 50 | ms | logarithmic | `designation: attack` (gate-triggered bow/breath attack) |
+| Envelope | `decay` | Decay | 10..2000 | 250 | ms | logarithmic | `designation: decay` |
+| Envelope | `sustain` | Sustain | 0..100 | 85 | % | float | `designation: sustain` |
+| Envelope | `release` | Release | 10..3000 | 220 | ms | logarithmic | `designation: release` (holds last clean F0 during tail) |
 
 ## Outputs (LV2 output ports → widget monitors, ~30 Hz) — AGREED
 

@@ -1,0 +1,255 @@
+@prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
+@prefix pset: <http://lv2plug.in/ns/ext/presets#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://zynthian.org/plugins/timbra#preset_solo_violin>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "01 Solo Violin" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 9.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.5 ] ,
+		[ lv2:symbol "noise" ;        pset:value -1.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 10.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -50.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 32.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 15.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 75.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 260.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 88.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 260.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_legato_violin>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "02 Legato Violin" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 9.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 2.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value -2.5 ] ,
+		[ lv2:symbol "brightness" ;   pset:value -5.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 2.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -52.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 55.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 25.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 150.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 320.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 92.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 420.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_concert_flute>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "03 Concert Flute" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 2.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 0.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 3.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 15.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 1.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -50.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 25.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 20.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 60.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 200.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 85.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 210.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_jazz_saxophone>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "04 Jazz Saxophone" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 4.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 1.5 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 12.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 2.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -48.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 28.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 10.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 25.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 180.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 82.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 180.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_warm_trumpet>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "05 Warm Trumpet" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 7.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.5 ] ,
+		[ lv2:symbol "noise" ;        pset:value -1.5 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 22.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 2.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -48.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 18.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 35.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 22.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 160.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 84.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 170.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_plucked_sitar>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "06 Plucked Sitar" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 5.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 2.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 1.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 30.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 1.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -46.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 15.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 0.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 4.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 450.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 32.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 380.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_clarinet_wood>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "07 Clarinet Wood" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 1.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 0.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value -10.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -50.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 22.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 20.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 35.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 200.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 88.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 190.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_bassoon_chamber>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "08 Bassoon Chamber" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 0.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value -12.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.5 ] ,
+		[ lv2:symbol "noise" ;        pset:value -1.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value -15.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 1.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -50.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 25.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 25.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 45.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 220.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 85.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 220.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_trombone_brass>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "09 Trombone Brass" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 6.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value -12.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.5 ] ,
+		[ lv2:symbol "noise" ;        pset:value -2.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 5.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 1.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 2.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -50.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 35.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 15.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 42.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 220.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 86.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 240.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_deep_tuba>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "10 Deep Tuba (-1 oct)" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 8.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value -12.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 2.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value -3.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value -20.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 2.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 2.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -50.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 22.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 30.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 48.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 250.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 85.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 260.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_melodica_lead>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "11 Melodica Lead" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 3.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 0.5 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 20.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -48.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 12.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 50.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 14.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 140.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 90.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 140.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_choir_vowels>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "12 Choir Vowels Pad" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 10.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 2.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value -5.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 1.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -52.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 50.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 40.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 240.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 400.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 90.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 650.0 ] .

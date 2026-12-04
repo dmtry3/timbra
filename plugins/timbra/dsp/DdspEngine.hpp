@@ -28,6 +28,10 @@ struct EngineParams {
     std::atomic<float> gateDb{-50.0f};       // -80..-10 dB
     std::atomic<float> pitchSmooth{25.0f};   // 0..100 %
     std::atomic<float> autotune{0.0f};       // 0..100 %
+    std::atomic<float> attackMs{50.0f};      // 1..2000 ms
+    std::atomic<float> decayMs{250.0f};      // 10..2000 ms
+    std::atomic<float> sustainPct{85.0f};    // 0..100 %
+    std::atomic<float> releaseMs{220.0f};    // 10..3000 ms
 };
 
 struct EngineTelemetry {
@@ -133,7 +137,15 @@ public:
         harmonicSynth_.reset();
         noiseSynth_.reset();
         smoothedMidi_ = 0.0f;
-        gateEnv_ = 0.0f;
+        heldMidi_ = 0.0f;
+        heldLoudNorm_ = 0.0f;
+        smoothedLoudNorm_ = 0.0f;
+        midiHist_ = {0.0f, 0.0f, 0.0f};
+        midiHistCount_ = 0;
+        gateState_ = false;
+        adsrStage_ = AdsrStage::Idle;
+        adsrEnv_ = 0.0f;
+        prevAdsrEnv_ = 0.0f;
         confEnv_ = 0.0f;
         prevUpsampleSample_ = 0.0f;
 
@@ -291,30 +303,107 @@ private:
         AudioFeatures feat{};
         featureExtractor_.call(modelFrame.data(), feat);
 
-        // 3. Gate envelope (smooth attack/release at 50 Hz frame rate).
+        // 3. Gate with 3 dB hysteresis + ADSR envelope (20 ms frame step).
         const float gateThresh = params.gateDb.load(std::memory_order_relaxed);
-        const bool aboveGate = (feat.loudnessDb > gateThresh);
-        const float gateTarget = aboveGate ? 1.0f : 0.0f;
-        const float gateCoeff = aboveGate ? 0.65f : 0.22f; // fast open, smooth release
-        gateEnv_ += (gateTarget - gateEnv_) * gateCoeff;
-        if (gateEnv_ < 1e-4f) gateEnv_ = 0.0f;
+        const bool wasOpen = gateState_;
+        if (!gateState_ && feat.loudnessDb > gateThresh) {
+            gateState_ = true;
+        } else if (gateState_ && feat.loudnessDb < (gateThresh - 3.0f)) {
+            gateState_ = false;
+        }
 
-        // 4. Pitch tracking, smoothing, auto-tune, and pitch shift.
-        float midi = hzToMidi(feat.f0Hz);
-        const bool validPitch = (feat.f0Hz >= 25.0f && feat.f0Hz <= 4200.0f && feat.loudnessDb > (gateThresh - 10.0f));
+        const float attackMs   = std::clamp(params.attackMs.load(std::memory_order_relaxed), 1.0f, 2000.0f);
+        const float decayMs    = std::clamp(params.decayMs.load(std::memory_order_relaxed), 10.0f, 2000.0f);
+        const float sustainLvl = std::clamp(params.sustainPct.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
+        const float releaseMs  = std::clamp(params.releaseMs.load(std::memory_order_relaxed), 10.0f, 3000.0f);
+        constexpr float kFrameMs = 20.0f;
 
-        const float confTarget = validPitch ? std::clamp((feat.loudnessDb - (gateThresh - 10.0f)) / 25.0f, 0.0f, 1.0f) : 0.0f;
+        if (gateState_ && !wasOpen) {
+            adsrStage_ = AdsrStage::Attack;
+        } else if (!gateState_ && wasOpen) {
+            adsrStage_ = AdsrStage::Release;
+            // Latch last clean pitch & loudness so Release tail rings out without jumping to room noise.
+            if (smoothedMidi_ > 1.0f) heldMidi_ = smoothedMidi_;
+            heldLoudNorm_ = std::max(smoothedLoudNorm_, 0.25f);
+        }
+
+        prevAdsrEnv_ = adsrEnv_;
+        switch (adsrStage_) {
+        case AdsrStage::Idle:
+            adsrEnv_ = 0.0f;
+            break;
+        case AdsrStage::Attack: {
+            const float step = kFrameMs / std::max(attackMs, 1.0f);
+            adsrEnv_ += step;
+            if (adsrEnv_ >= 1.0f) {
+                adsrEnv_ = 1.0f;
+                adsrStage_ = AdsrStage::Decay;
+            }
+            break;
+        }
+        case AdsrStage::Decay: {
+            const float coeff = 1.0f - std::exp(-kFrameMs / std::max(decayMs * 0.35f, 1.0f));
+            adsrEnv_ += (sustainLvl - adsrEnv_) * coeff;
+            if (std::fabs(adsrEnv_ - sustainLvl) < 0.002f) {
+                adsrEnv_ = sustainLvl;
+                adsrStage_ = AdsrStage::Sustain;
+            }
+            break;
+        }
+        case AdsrStage::Sustain:
+            adsrEnv_ += (sustainLvl - adsrEnv_) * 0.35f;
+            break;
+        case AdsrStage::Release: {
+            const float coeff = 1.0f - std::exp(-kFrameMs / std::max(releaseMs * 0.35f, 1.0f));
+            adsrEnv_ += (0.0f - adsrEnv_) * coeff;
+            if (adsrEnv_ < 1e-4f) {
+                adsrEnv_ = 0.0f;
+                adsrStage_ = AdsrStage::Idle;
+            }
+            break;
+        }
+        }
+
+        // 4. Pitch tracking with 3-frame median glitch guard, smoothing, auto-tune, pitch hold on Release.
+        const float rawMidi = hzToMidi(feat.f0Hz);
+        const bool validPitch = (feat.f0Hz >= 25.0f && feat.f0Hz <= 4200.0f && gateState_);
+
+        const float confTarget = validPitch ? std::clamp((feat.loudnessDb - (gateThresh - 6.0f)) / 24.0f, 0.0f, 1.0f) : 0.0f;
         confEnv_ += (confTarget - confEnv_) * 0.45f;
 
+        float activeLoudNorm = heldLoudNorm_;
         if (validPitch) {
-            const float smoothPct = std::clamp(params.pitchSmooth.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
-            if (smoothedMidi_ <= 1.0f || smoothPct <= 0.01f) {
-                smoothedMidi_ = midi;
-            } else {
-                // Exponential smoothing in semitone space (0% = instant, 100% = slow portamento).
-                const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.88f;
-                smoothedMidi_ += (midi - smoothedMidi_) * alpha;
+            // 3-frame median filter eliminates single-frame octave/transient spikes.
+            midiHist_[0] = midiHist_[1];
+            midiHist_[1] = midiHist_[2];
+            midiHist_[2] = rawMidi;
+            if (midiHistCount_ < 3) ++midiHistCount_;
+
+            float medMidi = rawMidi;
+            if (midiHistCount_ >= 3) {
+                float a = midiHist_[0], b = midiHist_[1], c = midiHist_[2];
+                if (a > b) std::swap(a, b);
+                if (b > c) std::swap(b, c);
+                if (a > b) std::swap(a, b);
+                medMidi = b;
             }
+
+            const float smoothPct = std::clamp(params.pitchSmooth.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
+            if (smoothedMidi_ <= 1.0f || (!wasOpen && gateState_) || smoothPct <= 0.01f) {
+                smoothedMidi_ = medMidi;
+            } else {
+                const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.88f;
+                smoothedMidi_ += (medMidi - smoothedMidi_) * alpha;
+            }
+            heldMidi_ = smoothedMidi_;
+
+            // Gentle loudness smoothing for expressive, steady bowing/breath.
+            smoothedLoudNorm_ += (feat.loudnessNorm - smoothedLoudNorm_) * 0.55f;
+            activeLoudNorm = smoothedLoudNorm_;
+        } else if (adsrStage_ == AdsrStage::Release) {
+            // Hold last clean note while ADSR fades out smoothly.
+            smoothedMidi_ = heldMidi_;
+            activeLoudNorm = heldLoudNorm_;
         }
 
         float procMidi = smoothedMidi_;
@@ -329,13 +418,15 @@ private:
         const float synthF0Hz = (synthMidi > 1.0f) ? midiToHz(synthMidi) : 0.0f;
         const float synthF0Norm = synthMidi / 127.0f;
 
-        // 5. DDSP decoder inference.
+        // 5. DDSP decoder inference (skip when completely idle to save CPU).
         SynthesisControls ctrl{};
-        decoder_.call(synthF0Norm, feat.loudnessNorm, ctrl);
+        if (adsrEnv_ > 1e-4f || prevAdsrEnv_ > 1e-4f) {
+            decoder_.call(synthF0Norm, activeLoudNorm, ctrl);
+        }
 
-        // 6. Harmonic + Noise synthesis at 16 kHz (320 samples).
-        const float harmGain = dbToLin(params.harmonicsDb.load(std::memory_order_relaxed)) * gateEnv_;
-        const float noiseGain = dbToLin(params.noiseDb.load(std::memory_order_relaxed)) * gateEnv_;
+        // 6. Harmonic + Noise synthesis at 16 kHz (320 samples) with smooth per-sample ADSR shaping.
+        const float harmGain = dbToLin(params.harmonicsDb.load(std::memory_order_relaxed));
+        const float noiseGain = dbToLin(params.noiseDb.load(std::memory_order_relaxed));
         const float brightNorm = std::clamp(params.brightness.load(std::memory_order_relaxed), -100.0f, 100.0f) * 0.01f;
 
         float displayHarm[16]{};
@@ -343,11 +434,16 @@ private:
             ctrl.harmonics.data(), ctrl.amplitude * harmGain, synthF0Hz, brightNorm, displayHarm);
         const auto& noiseAudio = noiseSynth_.render(ctrl.noiseAmps.data(), noiseGain);
 
+        // Scale display bars by current ADSR envelope so the spectrum fades smoothly on Release.
+        for (int i = 0; i < 16; ++i) displayHarm[i] *= adsrEnv_;
+
         float harmEnergy = 0.0f;
         float noiseEnergy = 0.0f;
+        const float invHop = 1.0f / static_cast<float>(kModelHopSize);
         for (size_t i = 0; i < kModelHopSize; ++i) {
-            const float h = harmAudio[i];
-            const float n = noiseAudio[i];
+            const float env = prevAdsrEnv_ + (adsrEnv_ - prevAdsrEnv_) * (static_cast<float>(i) * invHop);
+            const float h = harmAudio[i] * env;
+            const float n = noiseAudio[i] * env;
             harmEnergy += h * h;
             noiseEnergy += n * n;
             synthHop[i] = h + n;
@@ -367,10 +463,11 @@ private:
         prevUpsampleSample_ = synthHop[kModelHopSize - 1];
 
         // 8. Publish telemetry for ~30 Hz Zynthian widget.
-        telemetry.detectedPitch.store(validPitch ? std::clamp(procMidi, 0.0f, 127.0f) : 0.0f,
+        const bool showPitch = (gateState_ || adsrEnv_ > 0.02f) && procMidi > 1.0f;
+        telemetry.detectedPitch.store(showPitch ? std::clamp(procMidi, 0.0f, 127.0f) : 0.0f,
                                       std::memory_order_relaxed);
         telemetry.pitchConf.store(confEnv_, std::memory_order_relaxed);
-        telemetry.gateOpen.store(gateEnv_, std::memory_order_relaxed);
+        telemetry.gateOpen.store(adsrEnv_, std::memory_order_relaxed);
         const float totalEnergy = harmEnergy + noiseEnergy;
         const float nRatio = (totalEnergy > 1e-10f) ? (noiseEnergy / totalEnergy) : 0.0f;
         telemetry.noiseRatio.store(std::clamp(nRatio, 0.0f, 1.0f), std::memory_order_relaxed);
@@ -394,8 +491,18 @@ private:
     FeatureExtractor featureExtractor_;
     DdspDecoder decoder_;
 
+    enum class AdsrStage { Idle, Attack, Decay, Sustain, Release };
+
     float smoothedMidi_{0.0f};
-    float gateEnv_{0.0f};
+    float heldMidi_{0.0f};
+    float heldLoudNorm_{0.0f};
+    float smoothedLoudNorm_{0.0f};
+    std::array<float, 3> midiHist_{0.0f, 0.0f, 0.0f};
+    int   midiHistCount_{0};
+    bool  gateState_{false};
+    AdsrStage adsrStage_{AdsrStage::Idle};
+    float adsrEnv_{0.0f};
+    float prevAdsrEnv_{0.0f};
     float confEnv_{0.0f};
     float prevUpsampleSample_{0.0f};
 
