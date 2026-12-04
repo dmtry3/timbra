@@ -146,7 +146,8 @@ public:
         smoothedHarm_.fill(0.0f);
         smoothedNoise_.fill(0.0f);
         pendingJumpMidi_ = 0.0f;
-        hasPendingJump_ = false;
+        pendingJumpFrames_ = 0;
+        prevLoudDb_ = -80.0f;
         lastOutSample_ = 0.0f;
         gateState_ = false;
         adsrStage_ = AdsrStage::Idle;
@@ -348,32 +349,50 @@ private:
         const float confTarget = validPitch ? std::clamp((feat.loudnessDb - (gateThresh - 6.0f)) / 24.0f, 0.0f, 1.0f) : 0.0f;
         confEnv_ += (confTarget - confEnv_) * 0.35f;
 
+        const float dLoudDb = feat.loudnessDb - prevLoudDb_;
+        prevLoudDb_ = feat.loudnessDb;
+
         float activeLoudNorm = feat.loudnessNorm;
         if (validPitch) {
             const float smoothPct = std::clamp(params.pitchSmooth.load(std::memory_order_relaxed), 0.0f, 100.0f) * 0.01f;
-            const float jumpSt = std::fabs(rawMidi - smoothedMidi_);
+            const float signedJump = rawMidi - smoothedMidi_;
+            const float jumpSt = std::fabs(signedJump);
+
+            // Detect classic guitar harmonic/octave tracking errors (+12, -12, +19, +24 st).
+            const bool isHarmonicError =
+                (std::fabs(signedJump - 12.0f) < 1.35f) ||
+                (std::fabs(signedJump + 12.0f) < 1.35f) ||
+                (std::fabs(signedJump - 19.0f) < 1.35f) ||
+                (std::fabs(signedJump - 24.0f) < 1.35f);
 
             if (!wasOpen || smoothedMidi_ <= 1.0f) {
                 // Fresh note after silence: snap cleanly.
                 smoothedMidi_ = rawMidi;
-                hasPendingJump_ = false;
+                pendingJumpFrames_ = 0;
             } else if (jumpSt >= 2.0f) {
-                // 1-frame (10 ms) outlier guard: reject single-frame octave/harmonic hiccups
-                // during sustained guitar notes, while confirming real note changes in 10 ms.
-                if (hasPendingJump_ && std::fabs(rawMidi - pendingJumpMidi_) < 1.5f) {
-                    if (smoothPct < 0.80f) {
-                        smoothedMidi_ = rawMidi;
-                    } else {
-                        const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
-                        smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                // On a decaying/sustaining guitar string (loudness not rising), reject octave/harmonic
+                // jumps unless they hold steadily for 12 frames (120 ms).
+                // On a real newly picked note (dLoudDb > +2.5 dB) or non-harmonic interval, confirm in 2 frames (20 ms).
+                const bool freshPick = (dLoudDb > 2.5f);
+                const int requiredFrames = (isHarmonicError && !freshPick) ? 12 : 2;
+
+                if (pendingJumpFrames_ > 0 && std::fabs(rawMidi - pendingJumpMidi_) < 1.5f) {
+                    ++pendingJumpFrames_;
+                    if (pendingJumpFrames_ >= requiredFrames) {
+                        if (smoothPct < 0.80f) {
+                            smoothedMidi_ = rawMidi;
+                        } else {
+                            const float alpha = 1.0f - std::pow(smoothPct, 0.35f) * 0.85f;
+                            smoothedMidi_ += (rawMidi - smoothedMidi_) * alpha;
+                        }
+                        pendingJumpFrames_ = 0;
                     }
-                    hasPendingJump_ = false;
                 } else {
                     pendingJumpMidi_ = rawMidi;
-                    hasPendingJump_ = true;
+                    pendingJumpFrames_ = 1;
                 }
             } else {
-                hasPendingJump_ = false;
+                pendingJumpFrames_ = 0;
                 if (smoothPct <= 0.01f) {
                     smoothedMidi_ = rawMidi;
                 } else {
@@ -382,10 +401,13 @@ private:
                 }
             }
             heldMidi_ = smoothedMidi_;
-            smoothedLoudNorm_ += (feat.loudnessNorm - smoothedLoudNorm_) * 0.45f;
+
+            // Gentle guitar-friendly sustain leveling so bowed/wind instruments sing evenly as the string decays.
+            const float shapedLoud = std::pow(std::clamp(feat.loudnessNorm, 0.0f, 1.0f), 0.82f);
+            smoothedLoudNorm_ += (shapedLoud - smoothedLoudNorm_) * 0.35f;
             activeLoudNorm = smoothedLoudNorm_;
         } else if (adsrStage_ == AdsrStage::Release) {
-            hasPendingJump_ = false;
+            pendingJumpFrames_ = 0;
             smoothedMidi_ = heldMidi_;
             activeLoudNorm = heldLoudNorm_;
         }
@@ -554,7 +576,8 @@ private:
     std::array<float, 60> smoothedHarm_{};
     std::array<float, 65> smoothedNoise_{};
     float pendingJumpMidi_{0.0f};
-    bool  hasPendingJump_{false};
+    int   pendingJumpFrames_{0};
+    float prevLoudDb_{-80.0f};
     float lastOutSample_{0.0f};
     bool  gateState_{false};
     AdsrStage adsrStage_{AdsrStage::Idle};
