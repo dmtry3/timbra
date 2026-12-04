@@ -22,7 +22,7 @@ if [ ! -f "$TARGET_DIR/Violin.tflite" ]; then
     echo "Downloading DDSP-VST-Models.zip (~76 MB)..."
     curl -fL --progress-bar -o "$TMPDIR/DDSP-VST-Models.zip" "$MODELS_URL"
     unzip -q "$TMPDIR/DDSP-VST-Models.zip" -d "$TMPDIR/unzipped"
-    find "$TMPDIR/unzipped" -name "*.tflite" -exec cp -f {} "$TARGET_DIR/" \;
+    find "$TMPDIR/unzipped" -name "*.tflite" ! -path "*/__MACOSX/*" ! -name "._*" -exec cp -f {} "$TARGET_DIR/" \;
     chmod 644 "$TARGET_DIR"/*.tflite
     echo "Models installed to $TARGET_DIR:"
     ls -lh "$TARGET_DIR"/*.tflite

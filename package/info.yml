@@ -3,9 +3,21 @@ icon: "Art/zui_control_widget_timbra.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
 source_url: "https://github.com/dmtry3/timbra.git"
-size: "TODO (zyn_device.sh package)"
+size: "208 KB"
 content: "zynthian-plugins/lv2/timbra.lv2"
 description: "Real-time audio-to-audio neural timbre transfer using Magenta DDSP models.<br/>
 
-TODO: what it does and how to use it (from the help page), simple HTML.
+<p><b>Timbra</b> transforms incoming monophonic audio (voice, guitar, bass, synth) into realistic
+acoustic instruments in real time using Magenta <b>DDSP</b> TensorFlow Lite models
+(60-harmonic additive synthesis + 65-band filtered noise), with a custom touch-first Zynthian widget
+and 12 factory presets.</p>
+<ul>
+  <li><b>11 Magenta instruments</b>: Bassoon, Clarinet, Flute, Melodica, Saxophone, Sitar, Trombone, Trumpet, Tuba, Violin, Vowels.</li>
+  <li><b>Main</b>: Model, Pitch Shift (-24..+24 st), Dry/Wet (preserves stereo dry signal), and native click-free Bypass.</li>
+  <li><b>Tone</b>: Harmonics, Noise, Brightness (spectral tilt), and Output trim.</li>
+  <li><b>Tracking</b>: Input Gain, Gate, Pitch Smooth, and Auto-Tune.</li>
+  <li><b>Envelope</b>: Gate-triggered Attack, Decay, Sustain, and Release (with native Zynthian ADSR graph).</li>
+</ul>
+<p>Requires Magenta DDSP <code>.tflite</code> models (fetched via <code>tools/fetch_models.sh</code> into
+<code>/zynthian/zynthian-my-data/files/timbra/</code> or <code>timbra.lv2/models/</code>) and the TensorFlow Lite C shared library.</p>
 "

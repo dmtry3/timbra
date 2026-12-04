@@ -88,8 +88,8 @@ Full-height, unified **Eka Touch-First** style (dark palette `#16191e` / `#1f242
 ## Native GUI (X11, Cairo) — AGREED
 Not needed (`DISTRHO_PLUGIN_HAS_UI 0`). Zynthian widget only.
 
-## Help page — AGREED
-Plain HTML fragment (`zyngui/zynthian_widget_timbra.html`): overview of Timbra (Magenta DDSP neural timbre transfer), 3 control pages (`Main`, `Tone`, `Tracking`), and practical tips for setting `Input Gain` and `Gate` for voice / guitar / synth sources.
+## Help page — DONE
+Plain HTML fragment (`zyngui/zynthian_widget_timbra.html`): overview of Timbra (Magenta DDSP neural timbre transfer), 4 control pages (`Main`, `Tone`, `Tracking`, `Envelope`), and practical tips for setting `Input Gain`, `Gate`, and touch widget gestures.
 
 ## Open questions
 - None currently.

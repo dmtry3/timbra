@@ -42,8 +42,7 @@ jobs:
       - name: Build dependencies
         run: |
           apt-get update -qq
-          apt-get install -y -qq --no-install-recommends build-essential pkg-config git ca-certificates \
-            libcairo2-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libgl-dev python3
+          apt-get install -y -qq --no-install-recommends build-essential pkg-config git ca-certificates python3
       - uses: actions/checkout@v4
         with:
           submodules: recursive   # DPF, pinned to the commit recorded in this repo
@@ -58,7 +57,7 @@ jobs:
         run: |
           b="bin/$PLUGIN.lv2"
           ls -la "$b"
-          for f in manifest.ttl "${PLUGIN}_dsp.ttl" "${PLUGIN}_dsp.so" "${PLUGIN}_ui.so" "zynthian_widget_$PLUGIN.py"; do
+          for f in manifest.ttl "${PLUGIN}_dsp.ttl" "${PLUGIN}_dsp.so" "zynthian_widget_$PLUGIN.py" "zynthian_widget_$PLUGIN.html" "presets.ttl"; do
             test -s "$b/$f" || { echo "missing $b/$f"; exit 1; }
           done
           grep -qE "zyngui(:|#)widget" "$b/manifest.ttl" || { echo "zyngui:widget not declared"; exit 1; }
