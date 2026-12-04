@@ -284,24 +284,28 @@ private:
         return best;
     }
 
-    // Verify neural F0 against true waveform periodicity.
-    // Only drops an octave when lag correlation is clearly weak (< 0.65) AND 2*lag is strongly periodic (> 0.72),
-    // preventing any false octave-down dips on note attacks.
+    // Verify neural F0 against true waveform periodicity (YIN/MPM first-peak rule):
+    // 1. Subharmonic (octave-down) rejection: any wave periodic at lag/2 is also periodic at lag.
+    //    If lag/2 already has >= 90% of rCur (and > 0.72), the true fundamental is 1 octave UP (f0Hz * 2).
+    // 2. 2nd-harmonic (octave-up) rejection: only drop an octave when lag correlation is weak (< 0.60)
+    //    AND 2*lag is strongly periodic (> 0.75 and > rCur + 0.25).
     static float correctOctaveNsdf(const std::array<float, kModelFrameSize>& x, float f0Hz) {
         if (f0Hz < 45.0f || f0Hz > 1800.0f) return f0Hz;
         const int lag = static_cast<int>(std::lround(kModelSampleRate / f0Hz));
         const float rCur = nsdfPeakNear(x, lag);
 
-        if (f0Hz * 0.5f >= 65.0f && rCur < 0.65f) {
-            const float rSub = nsdfPeakNear(x, lag * 2);
-            if (rSub > 0.72f && rSub > rCur + 0.22f) {
-                return f0Hz * 0.5f;
+        // 1. Catch octave-down (subharmonic) errors across the full guitar range.
+        if (f0Hz < 500.0f && rCur > 0.50f) {
+            const float rOct = nsdfPeakNear(x, lag / 2);
+            if (rOct > 0.72f && rOct >= rCur * 0.90f) {
+                return f0Hz * 2.0f;
             }
         }
-        if (f0Hz < 140.0f && rCur < 0.65f) {
-            const float rOct = nsdfPeakNear(x, lag / 2);
-            if (rOct > 0.75f && rOct > rCur + 0.22f) {
-                return f0Hz * 2.0f;
+        // 2. Catch genuine 2nd-harmonic (octave-up) errors on low strings.
+        if (f0Hz * 0.5f >= 65.0f && rCur < 0.60f) {
+            const float rSub = nsdfPeakNear(x, lag * 2);
+            if (rSub > 0.75f && rSub > rCur + 0.25f) {
+                return f0Hz * 0.5f;
             }
         }
         return f0Hz;
