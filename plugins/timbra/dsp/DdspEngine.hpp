@@ -46,10 +46,10 @@ struct EngineTelemetry {
     }
 };
 
-// Simple 2nd-order Butterworth low-pass filter for anti-aliasing / reconstruction.
-class BiquadLpf {
+// Simple 2nd-order Butterworth low-pass / high-pass filter.
+class BiquadFilter {
 public:
-    void configure(float cutoffHz, float sampleRate) {
+    void configureLpf(float cutoffHz, float sampleRate) {
         const float fc = std::clamp(cutoffHz, 20.0f, sampleRate * 0.45f);
         const float w0 = 6.28318530717958647692f * fc / sampleRate;
         const float cosW0 = std::cos(w0);
@@ -60,11 +60,24 @@ public:
         const float a0 =  1.0f + alpha;
         const float a1 = -2.0f * cosW0;
         const float a2 =  1.0f - alpha;
-        b0_ = b0 / a0;
-        b1_ = b1 / a0;
-        b2_ = b2 / a0;
-        a1_ = a1 / a0;
-        a2_ = a2 / a0;
+        b0_ = b0 / a0; b1_ = b1 / a0; b2_ = b2 / a0;
+        a1_ = a1 / a0; a2_ = a2 / a0;
+        reset();
+    }
+
+    void configureHpf(float cutoffHz, float sampleRate) {
+        const float fc = std::clamp(cutoffHz, 15.0f, sampleRate * 0.45f);
+        const float w0 = 6.28318530717958647692f * fc / sampleRate;
+        const float cosW0 = std::cos(w0);
+        const float alpha = std::sin(w0) / 1.4142135623730951f;
+        const float b0 =  (1.0f + cosW0) * 0.5f;
+        const float b1 = -(1.0f + cosW0);
+        const float b2 =  (1.0f + cosW0) * 0.5f;
+        const float a0 =   1.0f + alpha;
+        const float a1 =  -2.0f * cosW0;
+        const float a2 =   1.0f - alpha;
+        b0_ = b0 / a0; b1_ = b1 / a0; b2_ = b2 / a0;
+        a1_ = a1 / a0; a2_ = a2 / a0;
         reset();
     }
 
@@ -110,9 +123,10 @@ public:
         if (userHopSize_ < 64) userHopSize_ = 64;
         if (userFrameSize_ < userHopSize_) userFrameSize_ = userHopSize_;
 
-        downLpf_.configure(7200.0f, static_cast<float>(sampleRate_));
-        upLpf1_.configure(6800.0f, static_cast<float>(sampleRate_));
-        upLpf2_.configure(6800.0f, static_cast<float>(sampleRate_));
+        inHpf_.configureHpf(75.0f, static_cast<float>(sampleRate_));
+        upLpf1_.configureLpf(6800.0f, static_cast<float>(sampleRate_));
+        upLpf2_.configureLpf(6800.0f, static_cast<float>(sampleRate_));
+        outDcHpf_.configureHpf(25.0f, static_cast<float>(sampleRate_));
 
         if (wasRunning) start();
     }
@@ -133,9 +147,10 @@ public:
         }
         outputRing_.pushZeros(userHopSize_ + 128);
 
-        downLpf_.reset();
+        inHpf_.reset();
         upLpf1_.reset();
         upLpf2_.reset();
+        outDcHpf_.reset();
         harmonicSynth_.reset();
         noiseSynth_.reset();
         smoothedMidi_ = 0.0f;
@@ -149,6 +164,8 @@ public:
         pendingJumpFrames_ = 0;
         noteAgeFrames_ = 0;
         noteLocked_ = false;
+        voicingEnv_ = 0.0f;
+        prevVoicingEnv_ = 0.0f;
         prevLoudDb_ = -80.0f;
         lastOutSample_ = 0.0f;
         gateState_ = false;
@@ -168,8 +185,19 @@ public:
     }
 
     // RT-safe: called from audio thread run(). Zero locks, zero allocations, zero syscalls.
+    // Applies a 75 Hz high-pass filter before pushing to remove 50/60 Hz hum and guitar body/palm-mute thumps.
     void pushInput(const float* monoSamples, uint32_t frames) {
-        inputRing_.push(monoSamples, frames);
+        constexpr uint32_t kBuf = 256;
+        float filtered[kBuf];
+        uint32_t off = 0;
+        while (off < frames) {
+            const uint32_t n = std::min(kBuf, frames - off);
+            for (uint32_t i = 0; i < n; ++i) {
+                filtered[i] = inHpf_.process(monoSamples[off + i]);
+            }
+            inputRing_.push(filtered, n);
+            off += n;
+        }
     }
 
     // RT-safe: called from audio thread run(). Fills wetOut with synthesized mono samples.
@@ -426,8 +454,28 @@ private:
         const float rawMidi = hzToMidi(feat.f0Hz);
         const bool validPitch = (feat.f0Hz >= 25.0f && feat.f0Hz <= 4200.0f && gateState_);
 
-        const float confTarget = validPitch ? std::clamp((feat.loudnessDb - (gateThresh - 6.0f)) / 24.0f, 0.0f, 1.0f) : 0.0f;
+        // Compute real waveform periodicity (NSDF) for voicing filter & pitch confidence.
+        float periodicity = 0.0f;
+        if (validPitch) {
+            const int lag = static_cast<int>(std::lround(kModelSampleRate / std::max(feat.f0Hz, 40.0f)));
+            periodicity = std::clamp(nsdfPeakNear(modelFrame, lag), 0.0f, 1.0f);
+        }
+
+        const float confTarget = validPitch ? periodicity : 0.0f;
         confEnv_ += (confTarget - confEnv_) * 0.35f;
+
+        // Smooth voicing envelope: suppresses harmonic squeaks during fret buzz, finger slides, and dead mutes
+        // while staying at 1.0 during clean ringing notes and Release tails.
+        prevVoicingEnv_ = voicingEnv_;
+        float voicingTarget = 0.0f;
+        if (validPitch) {
+            // Map periodicity [0.22 .. 0.52] -> [0.0 .. 1.0]
+            voicingTarget = std::clamp((periodicity - 0.22f) / 0.30f, 0.0f, 1.0f);
+        } else if (adsrStage_ == AdsrStage::Release) {
+            voicingTarget = 1.0f;
+        }
+        const float vCoeff = (voicingTarget > voicingEnv_) ? 0.55f : 0.25f;
+        voicingEnv_ += (voicingTarget - voicingEnv_) * vCoeff;
 
         const float dLoudDb = feat.loudnessDb - prevLoudDb_;
         prevLoudDb_ = feat.loudnessDb;
@@ -440,9 +488,7 @@ private:
             // On fresh note onset, wait up to 2 frames (20 ms) until the 64 ms window actually contains
             // periodic string vibration (NSDF >= 0.45), so half-empty attack windows never trigger an octave-down glitch.
             if (!noteLocked_) {
-                const int lag = static_cast<int>(std::lround(kModelSampleRate / std::max(feat.f0Hz, 40.0f)));
-                const float rNow = nsdfPeakNear(modelFrame, lag);
-                if (rNow >= 0.45f || noteAgeFrames_ >= 3) {
+                if (periodicity >= 0.45f || noteAgeFrames_ >= 3) {
                     noteLocked_ = true;
                     smoothedMidi_ = rawMidi;
                     heldMidi_ = rawMidi;
@@ -594,8 +640,10 @@ private:
         float noiseEnergy = 0.0f;
         const float invHop = 1.0f / static_cast<float>(kModelHopSize);
         for (size_t i = 0; i < kModelHopSize; ++i) {
-            const float env = prevAdsrEnv_ + (adsrEnv_ - prevAdsrEnv_) * (static_cast<float>(i) * invHop);
-            const float h = harmAudio[i] * env;
+            const float u = static_cast<float>(i) * invHop;
+            const float env = prevAdsrEnv_ + (adsrEnv_ - prevAdsrEnv_) * u;
+            const float vEnv = prevVoicingEnv_ + (voicingEnv_ - prevVoicingEnv_) * u;
+            const float h = harmAudio[i] * env * vEnv;
             const float n = noiseAudio[i] * env;
             harmEnergy += h * h;
             noiseEnergy += n * n;
@@ -603,10 +651,10 @@ private:
         }
 
         // 7. Upsample 160 samples @ 16 kHz -> userHopSize @ host SR using 4-point Hermite cubic
-        //    interpolation + 4th-order Butterworth LPF (6.8 kHz) to remove 16->48 kHz imaging grit.
+        //    interpolation + 4th-order Butterworth LPF (6.8 kHz) + 25 Hz DC blocker + gentle soft limiter.
         auto getSample = [&](int idx) -> float {
             if (idx < 0) {
-                const int hIdx = 3 + idx; // idx = -3,-2,-1 -> upHist_[0..2]
+                const int hIdx = 3 + idx;
                 return upHist_[std::clamp(hIdx, 0, 2)];
             }
             return synthHop[std::min(static_cast<size_t>(idx), kModelHopSize - 1)];
@@ -623,14 +671,18 @@ private:
             const float y1  = getSample(idx);
             const float y2  = getSample(idx + 1);
 
-            // 4-point Catmull-Rom / Hermite spline
             const float c0 = y0;
             const float c1 = 0.5f * (y1 - ym1);
             const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
             const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
             const float cubic = ((c3 * t + c2) * t + c1) * t + c0;
 
-            userOutHop[i] = upLpf2_.process(upLpf1_.process(cubic));
+            float y = outDcHpf_.process(upLpf2_.process(upLpf1_.process(cubic)));
+            // Gentle analog-style soft limiter above 0.85 to prevent harsh digital peak clipping.
+            if (std::fabs(y) > 0.85f) {
+                y = 0.85f * std::tanh(y / 0.85f);
+            }
+            userOutHop[i] = y;
         }
         upHist_[0] = synthHop[kModelHopSize - 3];
         upHist_[1] = synthHop[kModelHopSize - 2];
@@ -656,9 +708,10 @@ private:
 
     SpscRingBuffer inputRing_;
     SpscRingBuffer outputRing_;
-    BiquadLpf downLpf_;
-    BiquadLpf upLpf1_;
-    BiquadLpf upLpf2_;
+    BiquadFilter inHpf_;
+    BiquadFilter upLpf1_;
+    BiquadFilter upLpf2_;
+    BiquadFilter outDcHpf_;
     HarmonicSynth harmonicSynth_;
     NoiseSynth noiseSynth_;
 
@@ -679,6 +732,8 @@ private:
     int   pendingJumpFrames_{0};
     int   noteAgeFrames_{0};
     bool  noteLocked_{false};
+    float voicingEnv_{0.0f};
+    float prevVoicingEnv_{0.0f};
     float prevLoudDb_{-80.0f};
     float lastOutSample_{0.0f};
     bool  gateState_{false};
