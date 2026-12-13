@@ -38,6 +38,7 @@ struct EngineParams {
     std::atomic<float> ensemble{0.0f};       // 0..100 %
     std::atomic<float> space{0.0f};          // 0..100 %
     std::atomic<float> warmth{0.0f};         // 0..100 %
+    std::atomic<int>   cpuMode{0};           // 0 = HQ (100 Hz), 1 = Eco (50 Hz), 2 = Ultra Eco (DSP F0 + 50 Hz)
 };
 
 struct EngineTelemetry {
@@ -324,6 +325,13 @@ public:
         confEnv_ = 0.0f;
         upHist_ = {0.0f, 0.0f, 0.0f};
         airRng_ = 0x9E3779B9u;
+        ecoHopCounter_ = 0;
+        hasLastFeat_ = false;
+        hasLastDecCtrl_ = false;
+        wasSilenceBypass_ = true;
+        lastFeat_ = {};
+        lastDecCtrl_ = {};
+        lastPeriodicity_ = 0.0f;
     }
 
     void stop() {
@@ -551,7 +559,9 @@ private:
         }
 
         // If TFLite or models aren't available yet, output silence and zero telemetry cleanly.
-        if (!syntheticMode_ && (!featureExtractor_.ready() || !activeDecoder_ || !activeDecoder_->ready())) {
+        const int cpuMode = std::clamp(params.cpuMode.load(std::memory_order_relaxed), 0, 2);
+        const bool needNeuralFeat = (cpuMode < 2);
+        if (!syntheticMode_ && ((needNeuralFeat && !featureExtractor_.ready()) || !activeDecoder_ || !activeDecoder_->ready())) {
             std::fill(userOutHopL.begin(), userOutHopL.end(), 0.0f);
             std::fill(userOutHopR.begin(), userOutHopR.end(), 0.0f);
             telemetry.detectedPitch.store(0.0f, std::memory_order_relaxed);
@@ -571,6 +581,8 @@ private:
 
         if (adsrStage_ == AdsrStage::Idle && !gateState_ && inRmsDb < (gateThresh - 10.0f)) {
             prevLoudDb_ = inRmsDb;
+            wasSilenceBypass_ = true;
+            ecoHopCounter_ = 0;
             telemetry.detectedPitch.store(0.0f, std::memory_order_relaxed);
             telemetry.pitchConf.store(0.0f, std::memory_order_relaxed);
             telemetry.gateOpen.store(0.0f, std::memory_order_relaxed);
@@ -598,18 +610,35 @@ private:
             return;
         }
 
-        // 2. Feature extraction (extract_features_micro.tflite) + NSDF octave verification.
+        // In Eco (1) and Ultra Eco (2), run neural inference at 50 Hz (every 2nd 10 ms hop = 20 ms,
+        // matching Magenta DDSP-VST's native frame rate), while always running immediately on wake from silence.
+        const bool runInference = (cpuMode == 0) || wasSilenceBypass_ || !hasLastFeat_ || !hasLastDecCtrl_
+                                  || ((ecoHopCounter_ & 1u) == 0u);
+        wasSilenceBypass_ = false;
+        ++ecoHopCounter_;
+
+        // 2. Feature extraction (neural extract_features_micro or fast C++ MPM/NSDF in Ultra Eco).
         using Clock = std::chrono::steady_clock;
         const auto tFeat0 = benchStats ? Clock::now() : Clock::time_point{};
         AudioFeatures feat{};
-        if (syntheticMode_) {
-            extractSyntheticFeatures(modelFrame, inRmsDb, feat);
+        float rawF0BeforeNsdf = 0.0f;
+        float dspPeriodicity = -1.0f;
+        if (runInference) {
+            if (syntheticMode_ || cpuMode == 2) {
+                extractFastDspFeatures(modelFrame, inRmsDb, feat, dspPeriodicity);
+                rawF0BeforeNsdf = feat.f0Hz;
+            } else {
+                featureExtractor_.call(modelFrame.data(), feat);
+                rawF0BeforeNsdf = feat.f0Hz;
+                if (feat.f0Hz >= 45.0f && feat.f0Hz <= 1800.0f) {
+                    feat.f0Hz = correctOctaveNsdf(modelFrame, feat.f0Hz);
+                }
+            }
+            lastFeat_ = feat;
+            hasLastFeat_ = true;
         } else {
-            featureExtractor_.call(modelFrame.data(), feat);
-        }
-        const float rawF0BeforeNsdf = feat.f0Hz;
-        if (feat.f0Hz >= 45.0f && feat.f0Hz <= 1800.0f) {
-            feat.f0Hz = correctOctaveNsdf(modelFrame, feat.f0Hz);
+            feat = lastFeat_;
+            rawF0BeforeNsdf = feat.f0Hz;
         }
         if (benchStats) {
             benchStats->featUs = std::chrono::duration<double, std::micro>(Clock::now() - tFeat0).count();
@@ -653,8 +682,18 @@ private:
         // Compute real waveform periodicity (NSDF) for voicing filter, tail pitch freeze & pitch confidence.
         float periodicity = 0.0f;
         if (validPitch) {
-            const int lag = static_cast<int>(std::lround(kModelSampleRate / std::max(feat.f0Hz, 65.0f)));
-            periodicity = std::clamp(nsdfPeakNear(modelFrame, lag), 0.0f, 1.0f);
+            if (!runInference) {
+                periodicity = lastPeriodicity_;
+            } else if (dspPeriodicity >= 0.0f) {
+                periodicity = std::clamp(dspPeriodicity, 0.0f, 1.0f);
+                lastPeriodicity_ = periodicity;
+            } else {
+                const int lag = static_cast<int>(std::lround(kModelSampleRate / std::max(feat.f0Hz, 65.0f)));
+                periodicity = std::clamp(nsdfPeakNear(modelFrame, lag), 0.0f, 1.0f);
+                lastPeriodicity_ = periodicity;
+            }
+        } else {
+            lastPeriodicity_ = 0.0f;
         }
 
         const float confTarget = validPitch ? periodicity : 0.0f;
@@ -819,13 +858,19 @@ private:
         const float synthF0Hz = (synthMidi > 1.0f) ? midiToHz(synthMidi) : 0.0f;
         const float synthF0Norm = synthMidi / 127.0f;
 
-        // 5. Run DDSP GRU decoder continuously so its recurrent timbre state stays natural and lush.
+        // 5. Run DDSP GRU decoder (100 Hz in HQ, 50 Hz in Eco / Ultra Eco).
         const auto tDec0 = benchStats ? Clock::now() : Clock::time_point{};
         SynthesisControls ctrl{};
-        if (syntheticMode_) {
-            decodeSyntheticControls(synthF0Norm, activeLoudNorm, ctrl);
+        if (runInference) {
+            if (syntheticMode_) {
+                decodeSyntheticControls(synthF0Norm, activeLoudNorm, ctrl);
+            } else {
+                activeDecoder_->call(synthF0Norm, activeLoudNorm, ctrl);
+            }
+            lastDecCtrl_ = ctrl;
+            hasLastDecCtrl_ = true;
         } else {
-            activeDecoder_->call(synthF0Norm, activeLoudNorm, ctrl);
+            ctrl = lastDecCtrl_;
         }
         const auto tSynth0 = benchStats ? Clock::now() : Clock::time_point{};
         if (benchStats) {
@@ -863,13 +908,18 @@ private:
             spaceTailFrames_ = 160; // 1.6 s tail budget after note release
         }
 
+        const size_t maxHarmonics = (cpuMode == 0) ? 60u : ((cpuMode == 1) ? 32u : 24u);
+        const float maxHarmFreqHz = (cpuMode == 0) ? 18500.0f : ((cpuMode == 1) ? 13500.0f : 11500.0f);
+        const bool reuseNoiseIr = (cpuMode >= 1) && !runInference;
+
         float displayHarm[16]{};
         harmonicSynth_.render(
             smoothedHarm_.data(), smoothedAmp_ * harmGain, synthF0Hz,
-            brightNorm, formantNorm, ensembleNorm, displayHarm);
+            brightNorm, formantNorm, ensembleNorm, displayHarm,
+            maxHarmonics, maxHarmFreqHz);
         const auto& harmL = harmonicSynth_.outputL();
         const auto& harmR = harmonicSynth_.outputR();
-        const auto& noiseAudio16k = noiseSynth_.render(smoothedNoise_.data(), noiseGain);
+        const auto& noiseAudio16k = noiseSynth_.render(smoothedNoise_.data(), noiseGain, reuseNoiseIr);
 
         // Scale display bars by current ADSR envelope so the spectrum fades smoothly on Release.
         for (int i = 0; i < 16; ++i) displayHarm[i] *= adsrEnv_;
@@ -879,7 +929,7 @@ private:
         float topNoiseMag = 0.0f;
         for (size_t b = 57; b < 65; ++b) topNoiseMag += smoothedNoise_[b];
         topNoiseMag = (topNoiseMag * 0.125f) * noiseGain;
-        const float airGain = (sampleRate_ > 24000.0)
+        const float airGain = (sampleRate_ > 24000.0 && cpuMode < 2)
             ? std::clamp(topNoiseMag * (0.065f + 0.045f * std::max(0.0f, brightNorm)), 0.0f, 0.045f)
             : 0.0f;
 
@@ -1071,16 +1121,24 @@ private:
     float confEnv_{0.0f};
     std::array<float, 3> upHist_{0.0f, 0.0f, 0.0f};
     uint32_t airRng_{0x9E3779B9u};
+    uint32_t ecoHopCounter_{0};
+    bool hasLastFeat_{false};
+    bool hasLastDecCtrl_{false};
+    bool wasSilenceBypass_{true};
+    AudioFeatures lastFeat_{};
+    SynthesisControls lastDecCtrl_{};
+    float lastPeriodicity_{0.0f};
 
-    // Offline-only synthetic feature extractor (NSDF F0 + RMS loudness) used only by tools/dsp_bench
-    // when libtensorflowlite_c.so is unavailable on the host machine.
-    static void extractSyntheticFeatures(const std::array<float, kModelFrameSize>& x,
-                                         float inRmsDb,
-                                         AudioFeatures& out) {
-        out.loudnessDb = inRmsDb;
-        out.loudnessNorm = std::clamp((inRmsDb + 80.0f) / 80.0f, 0.0f, 1.0f);
+    // Fast 2-stage C++ MPM/NSDF pitch + RMS loudness extractor (~0.08-0.15 ms on Pi 5, ~30x faster than
+    // extract_features_micro.tflite). Used in Ultra Eco mode and as offline benchmark fallback.
+    static void extractFastDspFeatures(const std::array<float, kModelFrameSize>& x,
+                                       float inRmsDb,
+                                       AudioFeatures& out,
+                                       float& outPeriodicity) {
+        out.loudnessDb = std::clamp(inRmsDb, -80.0f, 0.0f);
+        out.loudnessNorm = std::clamp((out.loudnessDb + 80.0f) / 80.0f, 0.0f, 1.0f);
 
-        // Simple MPM/NSDF pitch search over 65 Hz .. 1200 Hz (lags 13..246 @ 16 kHz).
+        // Stage 1: Coarse NSDF scan over 65 Hz .. 1230 Hz (lags 13..246 @ 16 kHz) with stride-2 (128 MACs/lag).
         constexpr int kWin = 256;
         constexpr int kBase = static_cast<int>(kModelFrameSize) - kWin;
         float bestR = 0.0f;
@@ -1088,7 +1146,7 @@ private:
         std::array<float, 250> nsdf{};
         for (int lag = 13; lag <= 246; ++lag) {
             float num = 0.0f, den = 0.0f;
-            for (int i = 0; i < kWin; ++i) {
+            for (int i = 0; i < kWin; i += 2) {
                 const float a = x[static_cast<size_t>(kBase + i)];
                 const float b = x[static_cast<size_t>(kBase + i - lag)];
                 num += a * b;
@@ -1098,6 +1156,7 @@ private:
             nsdf[static_cast<size_t>(lag)] = r;
             if (r > bestR) bestR = r;
         }
+
         // First strong peak above 0.85 * bestR (MPM rule) to avoid subharmonic lock.
         const float thresh = std::max(0.40f, bestR * 0.85f);
         for (int lag = 14; lag <= 245; ++lag) {
@@ -1107,18 +1166,48 @@ private:
                 break;
             }
         }
+
         if (bestLag > 0) {
-            // Parabolic peak refinement.
-            const float y0 = nsdf[static_cast<size_t>(bestLag - 1)];
-            const float y1 = nsdf[static_cast<size_t>(bestLag)];
-            const float y2 = nsdf[static_cast<size_t>(bestLag + 1)];
-            const float denom = 2.0f * (y0 - 2.0f * y1 + y2);
-            const float delta = (std::fabs(denom) > 1e-8f) ? std::clamp((y0 - y2) / denom, -0.5f, 0.5f) : 0.0f;
-            out.f0Hz = kModelSampleRate / (static_cast<float>(bestLag) + delta);
+            // Stage 2: Full-resolution refinement around bestLag +/- 2 lags.
+            const int lo = std::max(13, bestLag - 2);
+            const int hi = std::min(246, bestLag + 2);
+            float fine[5]{};
+            int fineBestIdx = 0;
+            float fineBestR = -1.0f;
+            for (int lag = lo; lag <= hi; ++lag) {
+                float num = 0.0f, den = 0.0f;
+                for (int i = 0; i < kWin; ++i) {
+                    const float a = x[static_cast<size_t>(kBase + i)];
+                    const float b = x[static_cast<size_t>(kBase + i - lag)];
+                    num += a * b;
+                    den += a * a + b * b;
+                }
+                const float r = (den > 1e-10f) ? (2.0f * num / den) : 0.0f;
+                const int idx = lag - lo;
+                fine[idx] = r;
+                if (r > fineBestR) {
+                    fineBestR = r;
+                    fineBestIdx = idx;
+                }
+            }
+            const int refinedLag = lo + fineBestIdx;
+            float delta = 0.0f;
+            if (fineBestIdx > 0 && (lo + fineBestIdx) < hi) {
+                const float y0 = fine[fineBestIdx - 1];
+                const float y1 = fine[fineBestIdx];
+                const float y2 = fine[fineBestIdx + 1];
+                const float denom = 2.0f * (y0 - 2.0f * y1 + y2);
+                if (std::fabs(denom) > 1e-8f) {
+                    delta = std::clamp((y0 - y2) / denom, -0.5f, 0.5f);
+                }
+            }
+            out.f0Hz = kModelSampleRate / (static_cast<float>(refinedLag) + delta);
             out.f0Norm = hzToMidi(out.f0Hz) / 127.0f;
+            outPeriodicity = std::clamp(fineBestR, 0.0f, 1.0f);
         } else {
             out.f0Hz = 0.0f;
             out.f0Norm = 0.0f;
+            outPeriodicity = 0.0f;
         }
     }
 

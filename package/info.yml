@@ -1,5 +1,5 @@
 title: "Timbra"
-version: "0.2.0"
+version: "0.2.1"
 icon: "Art/zui_control_widget_timbra.png"
 author: "dmtry3"
 license: "GPL-3.0-or-later"
@@ -19,6 +19,7 @@ and 16 factory presets.</p>
   <li><b>Tracking</b>: Input Gain, Gate, Pitch Smooth, and Auto-Tune.</li>
   <li><b>Envelope</b>: Gate-triggered Attack, Decay, Sustain, and Release (with native Zynthian ADSR graph).</li>
   <li><b>Character</b>: Formant, Ensemble (stereo unison), Space (acoustic chamber FDN), and Warmth.</li>
+  <li><b>CPU Modes (widget)</b>: HQ (100 Hz neural), ECO (50 Hz neural, ~2&times; less CPU), and ULTRA (fast DSP pitch + 50 Hz DDSP decoder, ~7&times; less CPU).</li>
 </ul>
 <p>Official Magenta DDSP <code>.tflite</code> models (~80 MB) are downloaded automatically during installation into
 <code>/zynthian/zynthian-my-data/files/timbra/</code>. Requires the TensorFlow Lite C shared library (<code>libtensorflow-lite.so</code> / <code>libtensorflowlite_c.so</code>).</p>

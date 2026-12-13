@@ -40,38 +40,61 @@ public:
         rngState_ = 0x12345678u;
         overlapTail_.fill(0.0f);
         output_.fill(0.0f);
+        irSpecValid_ = false;
     }
 
-    const std::array<float, kHopSize>& render(const float* rawNoiseMags, float noiseGain) {
-        // 1. Build symmetric real magnitude spectrum for 128-point IFFT.
-        irBuf_.fill(std::complex<float>(0.0f, 0.0f));
+    const std::array<float, kHopSize>& render(const float* rawNoiseMags, float noiseGain, bool reuseIr = false) {
+        // Fast skip when noise is effectively silent and overlap tail has decayed.
+        float maxMag = 0.0f;
         for (size_t i = 0; i < kNumBands; ++i) {
-            const float m = (std::isfinite(rawNoiseMags[i]) && rawNoiseMags[i] > 0.0f)
-                                ? (rawNoiseMags[i] * noiseGain)
-                                : 0.0f;
-            irBuf_[i] = std::complex<float>(m, 0.0f);
-            if (i > 0 && i < kNumBands - 1) {
-                irBuf_[kIrSize - i] = std::complex<float>(m, 0.0f);
+            const float m = rawNoiseMags[i];
+            if (std::isfinite(m) && m > maxMag) maxMag = m;
+        }
+        if (maxMag * noiseGain < 1e-6f) {
+            bool tailActive = false;
+            for (size_t i = 0; i < kHopSize; ++i) {
+                output_[i] = overlapTail_[i];
+                if (std::fabs(overlapTail_[i]) > 1e-7f) tailActive = true;
+                overlapTail_[i] = 0.0f;
             }
+            if (!tailActive) output_.fill(0.0f);
+            irSpecValid_ = false;
+            return output_;
         }
 
-        // 2. Inverse FFT -> zero-phase impulse response.
-        irFft_.transform(irBuf_.data(), true);
+        if (!reuseIr || !irSpecValid_) {
+            // 1. Build symmetric real magnitude spectrum for 128-point IFFT.
+            irBuf_.fill(std::complex<float>(0.0f, 0.0f));
+            for (size_t i = 0; i < kNumBands; ++i) {
+                const float m = (std::isfinite(rawNoiseMags[i]) && rawNoiseMags[i] > 0.0f)
+                                    ? (rawNoiseMags[i] * noiseGain)
+                                    : 0.0f;
+                irBuf_[i] = std::complex<float>(m, 0.0f);
+                if (i > 0 && i < kNumBands - 1) {
+                    irBuf_[kIrSize - i] = std::complex<float>(m, 0.0f);
+                }
+            }
 
-        // 3. Apply zero-phase Hann window and rotate to causal form.
-        std::array<float, kIrSize> ir{};
-        for (size_t i = 0; i < kIrSize; ++i) {
-            ir[i] = irBuf_[i].real() * hannIr_[i];
+            // 2. Inverse FFT -> zero-phase impulse response.
+            irFft_.transform(irBuf_.data(), true);
+
+            // 3. Apply zero-phase Hann window and rotate to causal form.
+            std::array<float, kIrSize> ir{};
+            for (size_t i = 0; i < kIrSize; ++i) {
+                ir[i] = irBuf_[i].real() * hannIr_[i];
+            }
+            std::rotate(ir.begin(), ir.begin() + (kIrSize / 2), ir.end());
+
+            // 4a. Precompute 512-point FFT of causal 128-sample IR.
+            irSpec_.fill(std::complex<float>(0.0f, 0.0f));
+            for (size_t i = 0; i < kIrSize; ++i) {
+                irSpec_[i] = std::complex<float>(ir[i], 0.0f);
+            }
+            convFft_.transform(irSpec_.data(), false);
+            irSpecValid_ = true;
         }
-        std::rotate(ir.begin(), ir.begin() + (kIrSize / 2), ir.end());
 
-        // 4. FFT-convolve uniform white noise [-1, 1] with causal 128-sample IR in 512-point FFT.
-        irSpec_.fill(std::complex<float>(0.0f, 0.0f));
-        for (size_t i = 0; i < kIrSize; ++i) {
-            irSpec_[i] = std::complex<float>(ir[i], 0.0f);
-        }
-        convFft_.transform(irSpec_.data(), false);
-
+        // 4b. FFT-convolve uniform white noise [-1, 1] with cached IR spectrum.
         for (size_t i = 0; i < kConvolveFftSize; ++i) {
             noiseSpec_[i] = std::complex<float>(nextWhite(), 0.0f);
         }
@@ -112,6 +135,7 @@ private:
     std::array<std::complex<float>, kConvolveFftSize> irSpec_{};
     std::array<std::complex<float>, kConvolveFftSize> noiseSpec_{};
     std::array<float, kHopSize> output_{};
+    bool irSpecValid_{false};
 };
 
 } // namespace timbra

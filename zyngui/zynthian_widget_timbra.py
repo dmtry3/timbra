@@ -9,7 +9,7 @@
 #      GATE pill and pitch confidence).
 #   2. Right vertical indicator strip (NOISE ratio & CONF).
 #   3. Middle interactive touch strip (BRIGHTNESS bipolar + DRY/WET, drag & double-tap reset).
-#   4. Bottom 5 large two-line touch buttons (MODEL, PITCH, TUNE, SMOOTH, BYPASS).
+#   4. Bottom 6 large two-line touch buttons (MODEL, PITCH, TUNE, SMOOTH, CPU, BYPASS).
 #
 # Copyright (C) 2026 dmtry3
 # License: GPL-3.0-or-later
@@ -45,6 +45,11 @@ MODELS = (
 )
 
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+CPU_MODES = (
+    ("HQ",    "#4dabf7", "#1f242c"),
+    ("ECO",   "#51cf66", "#16261d"),
+    ("ULTRA", "#63e6be", "#152624"),
+)
 
 # Unified Eka dark palette
 PANEL_BG  = "#16191e"
@@ -105,9 +110,10 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
 
         # Interactive geometry boxes
         self._strip_boxes = {}   # 'brightness' / 'mix' -> (x0, y0, x1, y1)
-        self._btn_boxes = {}     # 'model' / 'pitch' / 'tune' / 'smooth' / 'bypass' -> (x0, y0, x1, y1)
+        self._btn_boxes = {}     # 'model' / 'pitch' / 'tune' / 'smooth' / 'cpu' / 'bypass' -> (x0, y0, x1, y1)
         self._drag = None        # (target, start_x, start_y, start_val, moved)
         self._last_tap = (None, 0.0)
+        self._cpu_mode_local = 0
         self._models_ok = self._check_models_installed()
 
         self.widget_canvas = tkinter.Canvas(
@@ -183,6 +189,42 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
             return bool(self.processor.is_bypassed())
         except Exception:
             return False
+
+    def _get_cpu_mode(self):
+        try:
+            z = self.processor.controllers_dict.get("cpu_mode")
+            if z is not None:
+                return int(_clamp(round(float(z.value)), 0, len(CPU_MODES) - 1))
+        except Exception:
+            pass
+        return int(_clamp(self._cpu_mode_local, 0, len(CPU_MODES) - 1))
+
+    def _set_cpu_mode(self, mode):
+        m = int(_clamp(mode, 0, len(CPU_MODES) - 1))
+        self._cpu_mode_local = m
+        if not self._zset("cpu_mode", float(m)):
+            try:
+                self.processor.engine.proc_cmd(f"cpu_mode={m:.6f}")
+            except Exception:
+                pass
+
+    def set_processor(self, processor):
+        super().set_processor(processor)
+        # Keep cpu_mode widget-only: hide its auto-generated "Params" controller page in Zynthian
+        # without using LV2 pprops:notOnGUI (which causes jalv to drop the control port).
+        try:
+            z = processor.controllers_dict.get("cpu_mode")
+            if z is not None:
+                z.not_on_gui = True
+            eng = getattr(processor, "engine", None)
+            screens = getattr(eng, "_ctrl_screens", None)
+            if isinstance(screens, list):
+                eng._ctrl_screens = [
+                    s for s in screens
+                    if not (len(s) >= 2 and list(s[1]) == ["cpu_mode"])
+                ]
+        except Exception:
+            pass
 
     def _mon(self, key, default=0.0):
         try:
@@ -322,12 +364,13 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
             self._item(f"sval_{tag}", "text", x1 - 8, (y0 + y1) * 0.5,
                        anchor=tkinter.E, text="0%", fill=LABEL_HI, font=FONT_9B)
 
-        # 4. Bottom 5 large two-line touch buttons
+        # 4. Bottom 6 large two-line touch buttons
         btn_specs = (
             ("model",  "MODEL"),
             ("pitch",  "PITCH"),
             ("tune",   "TUNE"),
             ("smooth", "SMOOTH"),
+            ("cpu",    "CPU"),
             ("bypass", "BYPASS"),
         )
         n_btn = len(btn_specs)
@@ -368,6 +411,7 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
         smooth_pct = int(round(self._zval("pitch_smooth", 25.0)))
         bright_pct = int(round(self._zval("brightness", 0.0)))
         mix_pct = int(round(self._zval("mix", 100.0)))
+        cpu_mode = self._get_cpu_mode()
 
         det_midi = self._mon("detected_pitch", 0.0)
         pitch_conf = _clamp(self._mon("pitch_conf", 0.0), 0.0, 1.0)
@@ -381,7 +425,7 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
             self._harm_peaks[i] = max(v, self._harm_peaks[i] * 0.88)
 
         state = (
-            bypassed, model_idx, pitch_st, tune_pct, smooth_pct, bright_pct, mix_pct,
+            bypassed, model_idx, pitch_st, tune_pct, smooth_pct, bright_pct, mix_pct, cpu_mode,
             round(det_midi, 2), round(pitch_conf, 2), round(gate_open, 2), round(noise_ratio, 2),
             tuple(round(x, 2) for x in harms),
             tuple(round(x, 2) for x in self._harm_peaks),
@@ -462,20 +506,23 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
         self._configure(self._items["sbar_mix"], fill=BYP_FILL if bypassed else "#1b2e42")
         self._configure(self._items["sval_mix"], text=f"{mix_pct}%", fill=hi_col)
 
-        # 5. Bottom 5 touch buttons
+        # 5. Bottom 6 touch buttons
         psign = "+" if pitch_st > 0 else ""
+        cpu_lbl, cpu_col, cpu_bg = CPU_MODES[cpu_mode]
         btn_updates = (
-            ("model",  model_name[:7].upper(), accent, BUTTON_BG),
-            ("pitch",  f"{psign}{pitch_st} st", BYP_MID if bypassed else (COL_YELLOW if pitch_st != 0 else LINE_DIM), BUTTON_BG),
-            ("tune",   f"{tune_pct}%", BYP_MID if bypassed else (COL_MINT if tune_pct > 0 else LINE_DIM), BUTTON_BG),
-            ("smooth", f"{smooth_pct}%", BYP_MID if bypassed else COL_BLUE, BUTTON_BG),
-            ("bypass", "BYP" if bypassed else "ON", COL_RED if bypassed else COL_GREEN, "#2d1a1c" if bypassed else BUTTON_BG),
+            ("model",  model_name[:7].upper(), accent, BUTTON_BG, hi_col),
+            ("pitch",  f"{psign}{pitch_st} st", BYP_MID if bypassed else (COL_YELLOW if pitch_st != 0 else LINE_DIM), BUTTON_BG, hi_col),
+            ("tune",   f"{tune_pct}%", BYP_MID if bypassed else (COL_MINT if tune_pct > 0 else LINE_DIM), BUTTON_BG, hi_col),
+            ("smooth", f"{smooth_pct}%", BYP_MID if bypassed else COL_BLUE, BUTTON_BG, hi_col),
+            ("cpu",    cpu_lbl, BYP_MID if bypassed else cpu_col, BUTTON_BG if bypassed else cpu_bg, hi_col if (bypassed or cpu_mode == 0) else cpu_col),
+            ("bypass", "BYP" if bypassed else "ON", COL_RED if bypassed else COL_GREEN, "#2d1a1c" if bypassed else BUTTON_BG, COL_RED if bypassed else hi_col),
         )
-        for tag, val_txt, top_col, bg_col in btn_updates:
-            self._configure(self._items[f"bbg_{tag}"], fill=bg_col, outline=top_col if tag == "bypass" and bypassed else LINE_DIM)
+        for tag, val_txt, top_col, bg_col, val_col in btn_updates:
+            outline_col = top_col if ((tag == "bypass" and bypassed) or (tag == "cpu" and not bypassed and cpu_mode > 0)) else LINE_DIM
+            self._configure(self._items[f"bbg_{tag}"], fill=bg_col, outline=outline_col)
             self._configure(self._items[f"btop_{tag}"], fill=top_col)
             self._configure(self._items[f"btit_{tag}"], fill=dim_col)
-            self._configure(self._items[f"bval_{tag}"], text=val_txt, fill=COL_RED if (tag == "bypass" and bypassed) else hi_col)
+            self._configure(self._items[f"bval_{tag}"], text=val_txt, fill=val_col)
 
     # ------------------------------------------------------------------
     # Touch interaction (tap, drag, double-tap reset)
@@ -572,6 +619,9 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
             cur = self._zval("autotune", 0.0)
             nxt = 50.0 if cur < 25.0 else (100.0 if cur < 75.0 else 0.0)
             self._zset("autotune", nxt)
+        elif tag == "cpu":
+            cur = self._get_cpu_mode()
+            self._set_cpu_mode((cur + 1) % len(CPU_MODES))
         elif tag == "bypass":
             try:
                 self.processor.toggle_bypass()

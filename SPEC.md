@@ -83,7 +83,7 @@ Full-height, unified **Eka Touch-First** style (dark palette `#16191e` / `#1f242
 1. **Top harmonic spectrum card**: 16 vertical bars (`harm_0`..`harm_15`) colored by instrument family (strings orange, woodwinds mint, brass yellow, voice/other purple) over `#262833` grid; header overlay with large detected note (`A4 +12¢` / `---`), `GATE` pill (`#51cf66`), and `CONF` bar.
 2. **Right vertical indicator strip**: compact `NOISE` (`noise_ratio`) and `CONF` (`pitch_conf`) bars.
 3. **Middle interactive touch strip (32–36 px, drag + double-tap reset)**: left `BRIGHTNESS` (`-100..+100%` bipolar), right `DRY/WET` (`0..100%`).
-4. **Bottom row (5 two-line touch buttons, 38–42 px, 6 px gap)**: `MODEL` (tap cycles instrument), `PITCH` (vertical drag semitones, double-tap = 0), `TUNE` (tap cycles 0/50/100% or drag), `SMOOTH` (drag, double-tap = 25%), `BYPASS` (toggles native `lv2_enabled` bypass).
+4. **Bottom row (6 two-line touch buttons, 36–44 px, 6 px gap)**: `MODEL` (tap cycles instrument), `PITCH` (vertical drag semitones, double-tap = 0), `TUNE` (tap cycles 0/50/100% or drag), `SMOOTH` (drag, double-tap = 25%), `CPU` (tap cycles hidden `cpu_mode`: `HQ` 100 Hz neural / `ECO` 50 Hz neural + 32 harmonics / `ULTRA` fast DSP MPM pitch + 50 Hz DDSP decoder + 24 harmonics), `BYPASS` (toggles native `lv2_enabled` bypass).
 
 ## Native GUI (X11, Cairo) — AGREED
 Not needed (`DISTRHO_PLUGIN_HAS_UI 0`). Zynthian widget only.

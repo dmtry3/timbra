@@ -345,6 +345,7 @@ int main(int argc, char** argv) {
     float ensemble = 0.0f;
     float space = 0.0f;
     float warmth = 0.0f;
+    int cpuMode = 0;
 
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
@@ -369,6 +370,12 @@ int main(int argc, char** argv) {
         else if (a == "--ensemble") ensemble = std::strtof(next().c_str(), nullptr);
         else if (a == "--space") space = std::strtof(next().c_str(), nullptr);
         else if (a == "--warmth") warmth = std::strtof(next().c_str(), nullptr);
+        else if (a == "--cpu-mode") {
+            const std::string m = next();
+            if (m == "eco" || m == "ECO" || m == "1") cpuMode = 1;
+            else if (m == "ultra" || m == "ULTRA" || m == "2") cpuMode = 2;
+            else cpuMode = 0;
+        }
         else if (a == "-h" || a == "--help") {
             std::printf("Timbra Offline DSP Testbench\n"
                         "  --suite                  Run built-in 5-signal test suite\n"
@@ -401,6 +408,7 @@ int main(int argc, char** argv) {
         eng.params.ensemble.store(ensemble, std::memory_order_relaxed);
         eng.params.space.store(space, std::memory_order_relaxed);
         eng.params.warmth.store(warmth, std::memory_order_relaxed);
+        eng.params.cpuMode.store(cpuMode, std::memory_order_relaxed);
         if (forceNoTflite) {
             return eng.initOffline("__nonexistent__", mIdx, true);
         }
@@ -435,12 +443,14 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    static const char* const kCpuNames[3] = {"HQ", "Eco", "Ultra"};
     timbra::DdspEngine eng;
     const auto st = configureEngine(eng, modelIdx);
-    std::printf("Timbra DSP Bench | SR=%u Hz | Latency=%u smp (%.1f ms) | Model=%s | Mode=%s\n",
+    std::printf("Timbra DSP Bench | SR=%u Hz | Latency=%u smp (%.1f ms) | Model=%s | CPU=%s | Mode=%s\n",
                 sampleRate, eng.getLatencyFrames(),
                 1000.0 * eng.getLatencyFrames() / sampleRate,
                 timbra::DdspEngine::kModelNames[modelIdx],
+                kCpuNames[std::clamp(cpuMode, 0, 2)],
                 st.usingSynthetic ? "Synthetic-DSP (no TFLite)" : "Real-TFLite");
     std::printf("------------------------------------------------------------------------------------------------------------\n");
     std::printf("%-14s | %6s | %6s | %6s | %6s | %-29s | %s\n",

@@ -43,7 +43,7 @@ protected:
     const char* getMaker() const override { return "dmtry3"; }
     const char* getHomePage() const override { return "https://zynthian.org"; }
     const char* getLicense() const override { return "GPL-3.0-or-later"; }
-    uint32_t getVersion() const override { return d_version(0, 2, 0); }
+    uint32_t getVersion() const override { return d_version(0, 2, 1); }
 
     // ----------------------------------------------------------------------------------------------------------------
     // Ports, parameters and groups (from ParamDefs.hpp)
@@ -150,6 +150,9 @@ protected:
             break;
         case kParamWarmth:
             fEngine.params.warmth.store(value, std::memory_order_relaxed);
+            break;
+        case kParamCpuMode:
+            fEngine.params.cpuMode.store(static_cast<int>(std::lround(value)), std::memory_order_relaxed);
             break;
         default:
             break;
@@ -290,6 +293,7 @@ private:
         fEngine.params.ensemble.store(fValues[kParamEnsemble], std::memory_order_relaxed);
         fEngine.params.space.store(fValues[kParamSpace], std::memory_order_relaxed);
         fEngine.params.warmth.store(fValues[kParamWarmth], std::memory_order_relaxed);
+        fEngine.params.cpuMode.store(static_cast<int>(std::lround(fValues[kParamCpuMode])), std::memory_order_relaxed);
     }
 
     float fValues[kParamCount];

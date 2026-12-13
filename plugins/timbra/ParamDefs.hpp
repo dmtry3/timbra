@@ -51,6 +51,7 @@ enum ParamId : uint32_t {
     kParamHarm13 = 37,  // output
     kParamHarm14 = 38,  // output
     kParamHarm15 = 39,  // output
+    kParamCpuMode = 40,  // hidden widget-only input (0=HQ, 1=Eco, 2=Ultra)
     kParamCount
 };
 
@@ -81,6 +82,7 @@ struct ParamDef {
 };
 
 static const char* const kEnumModel[] = { "Bassoon", "Clarinet", "Flute", "Melodica", "Saxophone", "Sitar", "Trombone", "Trumpet", "Tuba", "Violin", "Vowels" };
+static const char* const kEnumCpuMode[] = { "HQ", "Eco", "Ultra" };
 
 static const GroupDef kGroups[kGroupCount > 0 ? static_cast<uint32_t>(kGroupCount) : 1u] = {
     { "main", "Main" },
@@ -131,6 +133,7 @@ static const ParamDef kParams[kParamCount] = {
     { "harm_13", "Harmonic 14", "", 0.0f, 1.0f, 0.0f, kParameterIsAutomatable | kParameterIsOutput, -1, nullptr, 0, kParameterDesignationNull },
     { "harm_14", "Harmonic 15", "", 0.0f, 1.0f, 0.0f, kParameterIsAutomatable | kParameterIsOutput, -1, nullptr, 0, kParameterDesignationNull },
     { "harm_15", "Harmonic 16", "", 0.0f, 1.0f, 0.0f, kParameterIsAutomatable | kParameterIsOutput, -1, nullptr, 0, kParameterDesignationNull },
+    { "cpu_mode", "CPU Mode", "", 0.0f, 2.0f, 0.0f, kParameterIsAutomatable | kParameterIsInteger, -1, kEnumCpuMode, 3, kParameterDesignationNull },
 };
 
 // Bypass parameter (kParamCount if none): Plugin.cpp crossfades to the dry input while bypassed

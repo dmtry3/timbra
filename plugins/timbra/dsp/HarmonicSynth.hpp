@@ -45,22 +45,25 @@ public:
                 float brightnessNorm,
                 float formantNorm,
                 float ensembleNorm,
-                float* outDisplayHarmonics = nullptr) {
+                float* outDisplayHarmonics = nullptr,
+                size_t maxHarmonics = kNumHarmonics,
+                float maxFreqHz = 18500.0f) {
         std::array<float, kNumHarmonics> currAmps{};
 
-        // 1. Formant spectral-envelope shift + soft Nyquist taper (14..18.5 kHz @ 48 kHz) + brightness tilt.
+        // 1. Formant spectral-envelope shift + soft Nyquist taper + brightness tilt.
         // formantNorm in [-1..+1]: +1 shifts formants UP (+9 st, smaller body), -1 shifts DOWN (-9 st, larger body).
         const float formantRatio = (std::fabs(formantNorm) > 1e-4f)
             ? std::pow(2.0f, -formantNorm * 0.75f)
             : 1.0f;
 
-        const float taperStart = std::min(14000.0f, sampleRate_ * 0.34f);
-        const float taperEnd   = std::min(18500.0f, sampleRate_ * 0.45f);
+        const size_t harmLimit = std::clamp<size_t>(maxHarmonics, 8, kNumHarmonics);
+        const float taperEnd   = std::min(maxFreqHz, sampleRate_ * 0.45f);
+        const float taperStart = std::min(taperEnd * 0.76f, sampleRate_ * 0.34f);
         const float tiltExp    = brightnessNorm * 0.75f;
         float sum = 0.0f;
         size_t maxActiveH = 0;
 
-        for (size_t h = 0; h < kNumHarmonics; ++h) {
+        for (size_t h = 0; h < harmLimit; ++h) {
             const float hNum = static_cast<float>(h + 1);
             const float freq = f0Hz * hNum;
             if (f0Hz <= 1.0f || freq >= taperEnd) {
