@@ -252,4 +252,108 @@
 		[ lv2:symbol "attack" ;       pset:value 240.0 ] ,
 		[ lv2:symbol "decay" ;        pset:value 400.0 ] ,
 		[ lv2:symbol "sustain" ;      pset:value 90.0 ] ,
-		[ lv2:symbol "release" ;      pset:value 650.0 ] .
+		[ lv2:symbol "release" ;      pset:value 650.0 ] ,
+		[ lv2:symbol "formant" ;      pset:value 0.0 ] ,
+		[ lv2:symbol "ensemble" ;     pset:value 65.0 ] ,
+		[ lv2:symbol "space" ;        pset:value 55.0 ] ,
+		[ lv2:symbol "warmth" ;       pset:value 25.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_cello_section>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "13 Cello Section" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 9.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value -12.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 2.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value -1.5 ] ,
+		[ lv2:symbol "brightness" ;   pset:value -12.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 1.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -52.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 40.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 20.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 110.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 300.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 90.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 360.0 ] ,
+		[ lv2:symbol "formant" ;      pset:value -55.0 ] ,
+		[ lv2:symbol "ensemble" ;     pset:value 55.0 ] ,
+		[ lv2:symbol "space" ;        pset:value 40.0 ] ,
+		[ lv2:symbol "warmth" ;       pset:value 45.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_stereo_sitar_hall>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "14 Stereo Sitar Hall" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 5.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 2.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 1.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 25.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -46.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 12.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 0.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 4.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 420.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 38.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 420.0 ] ,
+		[ lv2:symbol "formant" ;      pset:value 10.0 ] ,
+		[ lv2:symbol "ensemble" ;     pset:value 35.0 ] ,
+		[ lv2:symbol "space" ;        pset:value 50.0 ] ,
+		[ lv2:symbol "warmth" ;       pset:value 30.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_brass_ensemble>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "15 Brass Ensemble" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 7.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 1.5 ] ,
+		[ lv2:symbol "noise" ;        pset:value -1.0 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 18.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 2.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -48.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 20.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 35.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 24.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 180.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 86.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 200.0 ] ,
+		[ lv2:symbol "formant" ;      pset:value -10.0 ] ,
+		[ lv2:symbol "ensemble" ;     pset:value 60.0 ] ,
+		[ lv2:symbol "space" ;        pset:value 35.0 ] ,
+		[ lv2:symbol "warmth" ;       pset:value 40.0 ] .
+
+<https://zynthian.org/plugins/timbra#preset_ethereal_air_flute>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "16 Ethereal Air Flute" ;
+	lv2:port
+		[ lv2:symbol "model" ;        pset:value 2.0 ] ,
+		[ lv2:symbol "pitch_shift" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "mix" ;          pset:value 100.0 ] ,
+		[ lv2:symbol "harmonics" ;    pset:value 0.0 ] ,
+		[ lv2:symbol "noise" ;        pset:value 3.5 ] ,
+		[ lv2:symbol "brightness" ;   pset:value 22.0 ] ,
+		[ lv2:symbol "output_gain" ;  pset:value 0.0 ] ,
+		[ lv2:symbol "input_gain" ;   pset:value 0.0 ] ,
+		[ lv2:symbol "gate" ;         pset:value -50.0 ] ,
+		[ lv2:symbol "pitch_smooth" ; pset:value 32.0 ] ,
+		[ lv2:symbol "autotune" ;     pset:value 20.0 ] ,
+		[ lv2:symbol "attack" ;       pset:value 80.0 ] ,
+		[ lv2:symbol "decay" ;        pset:value 240.0 ] ,
+		[ lv2:symbol "sustain" ;      pset:value 88.0 ] ,
+		[ lv2:symbol "release" ;      pset:value 340.0 ] ,
+		[ lv2:symbol "formant" ;      pset:value 20.0 ] ,
+		[ lv2:symbol "ensemble" ;     pset:value 30.0 ] ,
+		[ lv2:symbol "space" ;        pset:value 60.0 ] ,
+		[ lv2:symbol "warmth" ;       pset:value 15.0 ] .

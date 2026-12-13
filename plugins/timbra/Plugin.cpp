@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 START_NAMESPACE_DISTRHO
 
@@ -138,6 +139,18 @@ protected:
         case kParamRelease:
             fEngine.params.releaseMs.store(value, std::memory_order_relaxed);
             break;
+        case kParamFormant:
+            fEngine.params.formant.store(value, std::memory_order_relaxed);
+            break;
+        case kParamEnsemble:
+            fEngine.params.ensemble.store(value, std::memory_order_relaxed);
+            break;
+        case kParamSpace:
+            fEngine.params.space.store(value, std::memory_order_relaxed);
+            break;
+        case kParamWarmth:
+            fEngine.params.warmth.store(value, std::memory_order_relaxed);
+            break;
         default:
             break;
         }
@@ -149,7 +162,11 @@ protected:
     void sampleRateChanged(const double sampleRate) override
     {
         fEngine.setSampleRate(sampleRate);
-        setLatency(fEngine.getLatencyFrames());
+        const uint32_t lat = fEngine.getLatencyFrames();
+        setLatency(lat);
+        fDryDelayL.assign(lat, 0.0f);
+        fDryDelayR.assign(lat, 0.0f);
+        fDryDelayPos = 0;
         fBypassStep = 1.0f / (0.01f * static_cast<float>(sampleRate));  // 10 ms bypass crossfade
         fSmoothCoeff = 1.0f - std::exp(-1.0f / (0.005f * static_cast<float>(sampleRate))); // 5 ms gain/mix smooth
     }
@@ -157,6 +174,9 @@ protected:
     void activate() override
     {
         syncEngineParams();
+        std::fill(fDryDelayL.begin(), fDryDelayL.end(), 0.0f);
+        std::fill(fDryDelayR.begin(), fDryDelayR.end(), 0.0f);
+        fDryDelayPos = 0;
         fBypassMix = isBypassed() ? 1.0f : 0.0f;
         fSmoothedMix = std::clamp(fValues[kParamMix] * 0.01f, 0.0f, 1.0f);
         fSmoothedOutGain = std::pow(10.0f, fValues[kParamOutputGain] * 0.05f);
@@ -183,7 +203,8 @@ protected:
         // Process in fixed-size chunks so we never allocate on the stack/heap for arbitrarily large host buffers.
         constexpr uint32_t kChunk = 256;
         float monoIn[kChunk];
-        float wetMono[kChunk];
+        float wetL[kChunk];
+        float wetR[kChunk];
 
         uint32_t offset = 0;
         while (offset < frames)
@@ -199,7 +220,7 @@ protected:
             }
 
             fEngine.pushInput(monoIn, n);
-            fEngine.popOutput(wetMono, n);
+            fEngine.popOutput(wetL, wetR, n);
 
             for (uint32_t i = 0; i < n; ++i)
             {
@@ -212,12 +233,24 @@ protected:
                 fSmoothedMix += (targetMix - fSmoothedMix) * fSmoothCoeff;
                 fSmoothedOutGain += (targetOutGain - fSmoothedOutGain) * fSmoothCoeff;
 
-                const float dryL = inputs[0][offset + i];
-                const float dryR = inputs[1][offset + i];
-                const float wet = wetMono[i] * fSmoothedOutGain;
+                const float inL = inputs[0][offset + i];
+                const float inR = inputs[1][offset + i];
+                float dryL = inL;
+                float dryR = inR;
+                if (!fDryDelayL.empty())
+                {
+                    dryL = fDryDelayL[fDryDelayPos];
+                    dryR = fDryDelayR[fDryDelayPos];
+                    fDryDelayL[fDryDelayPos] = inL;
+                    fDryDelayR[fDryDelayPos] = inR;
+                    if (++fDryDelayPos >= fDryDelayL.size())
+                        fDryDelayPos = 0;
+                }
+                const float outWetL = wetL[i] * fSmoothedOutGain;
+                const float outWetR = wetR[i] * fSmoothedOutGain;
 
-                const float mixL = dryL * (1.0f - fSmoothedMix) + wet * fSmoothedMix;
-                const float mixR = dryR * (1.0f - fSmoothedMix) + wet * fSmoothedMix;
+                const float mixL = dryL * (1.0f - fSmoothedMix) + outWetL * fSmoothedMix;
+                const float mixR = dryR * (1.0f - fSmoothedMix) + outWetR * fSmoothedMix;
 
                 outputs[0][offset + i] = mixL + (dryL - mixL) * fBypassMix;
                 outputs[1][offset + i] = mixR + (dryR - mixR) * fBypassMix;
@@ -253,6 +286,10 @@ private:
         fEngine.params.decayMs.store(fValues[kParamDecay], std::memory_order_relaxed);
         fEngine.params.sustainPct.store(fValues[kParamSustain], std::memory_order_relaxed);
         fEngine.params.releaseMs.store(fValues[kParamRelease], std::memory_order_relaxed);
+        fEngine.params.formant.store(fValues[kParamFormant], std::memory_order_relaxed);
+        fEngine.params.ensemble.store(fValues[kParamEnsemble], std::memory_order_relaxed);
+        fEngine.params.space.store(fValues[kParamSpace], std::memory_order_relaxed);
+        fEngine.params.warmth.store(fValues[kParamWarmth], std::memory_order_relaxed);
     }
 
     float fValues[kParamCount];
@@ -261,6 +298,10 @@ private:
     float fSmoothedMix = 1.0f;
     float fSmoothedOutGain = 1.0f;
     float fSmoothCoeff = 0.01f;
+
+    std::vector<float> fDryDelayL;
+    std::vector<float> fDryDelayR;
+    size_t fDryDelayPos = 0;
 
     timbra::DdspEngine fEngine;
 

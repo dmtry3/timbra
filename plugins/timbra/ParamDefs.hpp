@@ -27,26 +27,30 @@ enum ParamId : uint32_t {
     kParamDecay = 13,
     kParamSustain = 14,
     kParamRelease = 15,
-    kParamDetectedPitch = 16,  // output
-    kParamPitchConf = 17,  // output
-    kParamGateOpen = 18,  // output
-    kParamNoiseRatio = 19,  // output
-    kParamHarm0 = 20,  // output
-    kParamHarm1 = 21,  // output
-    kParamHarm2 = 22,  // output
-    kParamHarm3 = 23,  // output
-    kParamHarm4 = 24,  // output
-    kParamHarm5 = 25,  // output
-    kParamHarm6 = 26,  // output
-    kParamHarm7 = 27,  // output
-    kParamHarm8 = 28,  // output
-    kParamHarm9 = 29,  // output
-    kParamHarm10 = 30,  // output
-    kParamHarm11 = 31,  // output
-    kParamHarm12 = 32,  // output
-    kParamHarm13 = 33,  // output
-    kParamHarm14 = 34,  // output
-    kParamHarm15 = 35,  // output
+    kParamFormant = 16,
+    kParamEnsemble = 17,
+    kParamSpace = 18,
+    kParamWarmth = 19,
+    kParamDetectedPitch = 20,  // output
+    kParamPitchConf = 21,  // output
+    kParamGateOpen = 22,  // output
+    kParamNoiseRatio = 23,  // output
+    kParamHarm0 = 24,  // output
+    kParamHarm1 = 25,  // output
+    kParamHarm2 = 26,  // output
+    kParamHarm3 = 27,  // output
+    kParamHarm4 = 28,  // output
+    kParamHarm5 = 29,  // output
+    kParamHarm6 = 30,  // output
+    kParamHarm7 = 31,  // output
+    kParamHarm8 = 32,  // output
+    kParamHarm9 = 33,  // output
+    kParamHarm10 = 34,  // output
+    kParamHarm11 = 35,  // output
+    kParamHarm12 = 36,  // output
+    kParamHarm13 = 37,  // output
+    kParamHarm14 = 38,  // output
+    kParamHarm15 = 39,  // output
     kParamCount
 };
 
@@ -55,6 +59,7 @@ enum GroupId : uint32_t {
     kGroupTone = 1,
     kGroupTracking = 2,
     kGroupEnvelope = 3,
+    kGroupCharacter = 4,
     kGroupCount
 };
 
@@ -82,6 +87,7 @@ static const GroupDef kGroups[kGroupCount > 0 ? static_cast<uint32_t>(kGroupCoun
     { "tone", "Tone" },
     { "tracking", "Tracking" },
     { "envelope", "Envelope" },
+    { "character", "Character" },
 };
 
 static const ParamDef kParams[kParamCount] = {
@@ -101,6 +107,10 @@ static const ParamDef kParams[kParamCount] = {
     { "decay", "Decay", "ms", 10.0f, 2000.0f, 250.0f, kParameterIsAutomatable | kParameterIsLogarithmic, 3, nullptr, 0, kParameterDesignationNull },
     { "sustain", "Sustain", "%", 0.0f, 100.0f, 85.0f, kParameterIsAutomatable, 3, nullptr, 0, kParameterDesignationNull },
     { "release", "Release", "ms", 10.0f, 3000.0f, 220.0f, kParameterIsAutomatable | kParameterIsLogarithmic, 3, nullptr, 0, kParameterDesignationNull },
+    { "formant", "Formant", "%", -100.0f, 100.0f, 0.0f, kParameterIsAutomatable, 4, nullptr, 0, kParameterDesignationNull },
+    { "ensemble", "Ensemble", "%", 0.0f, 100.0f, 0.0f, kParameterIsAutomatable, 4, nullptr, 0, kParameterDesignationNull },
+    { "space", "Space", "%", 0.0f, 100.0f, 0.0f, kParameterIsAutomatable, 4, nullptr, 0, kParameterDesignationNull },
+    { "warmth", "Warmth", "%", 0.0f, 100.0f, 0.0f, kParameterIsAutomatable, 4, nullptr, 0, kParameterDesignationNull },
     { "detected_pitch", "Detected Pitch", "", 0.0f, 127.0f, 0.0f, kParameterIsAutomatable | kParameterIsOutput, -1, nullptr, 0, kParameterDesignationNull },
     { "pitch_conf", "Pitch Confidence", "", 0.0f, 1.0f, 0.0f, kParameterIsAutomatable | kParameterIsOutput, -1, nullptr, 0, kParameterDesignationNull },
     { "gate_open", "Gate Active", "", 0.0f, 1.0f, 0.0f, kParameterIsAutomatable | kParameterIsOutput, -1, nullptr, 0, kParameterDesignationNull },

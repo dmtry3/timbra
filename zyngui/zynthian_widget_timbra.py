@@ -16,6 +16,7 @@
 # ******************************************************************************
 
 import math
+import os
 import time
 import tkinter
 
@@ -107,6 +108,7 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
         self._btn_boxes = {}     # 'model' / 'pitch' / 'tune' / 'smooth' / 'bypass' -> (x0, y0, x1, y1)
         self._drag = None        # (target, start_x, start_y, start_val, moved)
         self._last_tap = (None, 0.0)
+        self._models_ok = self._check_models_installed()
 
         self.widget_canvas = tkinter.Canvas(
             self,
@@ -118,6 +120,18 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
         self.widget_canvas.bind("<ButtonPress-1>", self._on_press)
         self.widget_canvas.bind("<B1-Motion>", self._on_motion)
         self.widget_canvas.bind("<ButtonRelease-1>", self._on_release)
+
+    @staticmethod
+    def _check_models_installed():
+        search_dirs = [
+            "/zynthian/zynthian-my-data/files/timbra",
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "models"),
+        ]
+        for d in search_dirs:
+            if os.path.isfile(os.path.join(d, "extract_features_micro.tflite")):
+                return True
+        return False
 
     # ------------------------------------------------------------------
     # Cached canvas item helpers (zero idle cost, no per-tick recreation)
@@ -244,6 +258,12 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
                    fill=BUTTON_BG, outline=LINE_DIM, width=1)
         self._item("gate_txt", "text", (pill_x0 + pill_x1) * 0.5, top_y0 + 15,
                    anchor=tkinter.CENTER, text="GATE", fill=LABEL_DIM, font=FONT_7B)
+
+        # Optional missing-models diagnostic overlay (hidden when models are installed)
+        self._item("diag_txt", "text", (spec_x0 + spec_x1) * 0.5, (plot_y0 + plot_y1) * 0.5,
+                   anchor=tkinter.CENTER,
+                   text="" if self._models_ok else "MODELS NOT FOUND\nRun fetch_models.sh",
+                   fill=COL_YELLOW, font=FONT_8B, justify=tkinter.CENTER)
 
         # 16 harmonic bar placeholders + harmonic index labels
         bar_area_w = (spec_x1 - spec_x0) - 16
@@ -499,7 +519,7 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
                 syms = {"pitch": "pitch_shift", "tune": "autotune", "smooth": "pitch_smooth"}
                 self._drag = ("btn", btn, x, y, self._zval(syms[btn], 0.0), False)
             else:
-                self._drag = ("btn", btn, x, y, 0.0, False)
+                self._drag = ("btn", btn, x, y, self._zval("model", 9.0) if btn == "model" else 0.0, False)
 
     def _apply_strip(self, tag, x):
         x0, _, x1, _ = self._strip_boxes[tag]
@@ -517,11 +537,16 @@ class zynthian_widget_timbra(zynthian_widget_base.zynthian_widget_base):
         if kind == "strip":
             self._drag = (kind, tag, sx, sy, sval, True)
             self._apply_strip(tag, event.x)
-        elif kind == "btn" and tag in ("pitch", "tune", "smooth"):
+        elif kind == "btn" and tag in ("model", "pitch", "tune", "smooth"):
             dy = sy - event.y
-            if abs(dy) >= 6:
+            dx = event.x - sx
+            delta = dy if abs(dy) >= abs(dx) else dx
+            if abs(delta) >= 6:
                 self._drag = (kind, tag, sx, sy, sval, True)
-                if tag == "pitch":
+                if tag == "model":
+                    nv = _clamp(round(sval + delta / 18.0), 0.0, float(len(MODELS) - 1))
+                    self._zset("model", nv)
+                elif tag == "pitch":
                     nv = _clamp(round(sval + dy / 8.0), -24.0, 24.0)
                     self._zset("pitch_shift", nv)
                 elif tag == "tune":

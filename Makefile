@@ -30,10 +30,17 @@ install: all
 	install -d $(DESTDIR)$(LV2_DIR)
 	cp -r bin/$(PLUGIN).lv2 $(DESTDIR)$(LV2_DIR)/
 
+bench: bin/dsp_bench
+	./bin/dsp_bench --suite
+
+bin/dsp_bench: tools/dsp_bench.cpp plugins/timbra/dsp/*.hpp
+	@mkdir -p bin
+	$(CXX) -O3 -std=c++17 -Wall -Wextra -Iplugins/timbra/dsp tools/dsp_bench.cpp -o bin/dsp_bench -ldl -lpthread
+
 clean:
 	$(MAKE) clean -C dpf/dgl
 	$(MAKE) clean -C dpf/utils/lv2-ttl-generator
 	$(MAKE) clean -C plugins/$(PLUGIN)
 	rm -rf bin build
 
-.PHONY: all dgl plugins gen zyngui install clean
+.PHONY: all dgl plugins gen zyngui install bench clean

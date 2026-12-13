@@ -37,6 +37,10 @@
     {
       "symbol": "envelope",
       "name": "Envelope"
+    },
+    {
+      "symbol": "character",
+      "name": "Character"
     }
   ],
   "params": [
@@ -217,6 +221,42 @@
       ],
       "designation": "release",
       "group": "envelope"
+    },
+    {
+      "symbol": "formant",
+      "name": "Formant",
+      "min": -100,
+      "max": 100,
+      "def": 0,
+      "unit": "%",
+      "group": "character"
+    },
+    {
+      "symbol": "ensemble",
+      "name": "Ensemble",
+      "min": 0,
+      "max": 100,
+      "def": 0,
+      "unit": "%",
+      "group": "character"
+    },
+    {
+      "symbol": "space",
+      "name": "Space",
+      "min": 0,
+      "max": 100,
+      "def": 0,
+      "unit": "%",
+      "group": "character"
+    },
+    {
+      "symbol": "warmth",
+      "name": "Warmth",
+      "min": 0,
+      "max": 100,
+      "def": 0,
+      "unit": "%",
+      "group": "character"
     }
   ],
   "outputs": [

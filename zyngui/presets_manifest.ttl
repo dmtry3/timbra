@@ -73,3 +73,27 @@
 	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
 	rdfs:label "12 Choir Vowels Pad" ;
 	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_cello_section>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "13 Cello Section" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_stereo_sitar_hall>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "14 Stereo Sitar Hall" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_brass_ensemble>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "15 Brass Ensemble" ;
+	rdfs:seeAlso <presets.ttl> .
+
+<https://zynthian.org/plugins/timbra#preset_ethereal_air_flute>
+	a pset:Preset ;
+	lv2:appliesTo <https://zynthian.org/plugins/timbra> ;
+	rdfs:label "16 Ethereal Air Flute" ;
+	rdfs:seeAlso <presets.ttl> .

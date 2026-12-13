@@ -91,5 +91,34 @@ Not needed (`DISTRHO_PLUGIN_HAS_UI 0`). Zynthian widget only.
 ## Help page — DONE
 Plain HTML fragment (`zyngui/zynthian_widget_timbra.html`): overview of Timbra (Magenta DDSP neural timbre transfer), 4 control pages (`Main`, `Tone`, `Tracking`, `Envelope`), and practical tips for setting `Input Gain`, `Gate`, and touch widget gestures.
 
+## Roadmap (v0.2 — Sound Quality & Character) — AGREED
+Focus: pure audio effect (no MIDI, no dual-model morphing, no Freeze), maximizing acoustic realism, clarity, and musical expressiveness of each single DDSP model.
+
+### Phase 0: Offline DSP Testbench (`tools/dsp_bench`) — DONE
+- Deterministic CLI tool (`WAV → DdspEngine → WAV` + metrics report) supporting both real TFLite inference (when `libtensorflowlite_c.so` / `libtensorflow-lite.so` is present) and synthetic/DSP-only fallback mode for fast local verification.
+- Built-in test signals (sine, sweep, plucked decay, staccato, vibrato, noise floor) + arbitrary WAV input.
+- Metrics: per-stage CPU time, F0 stability & octave-error count, max sample delta (click detector), NaN/Inf/clipping checks, RMS/peak normalization across all 11 models.
+
+### Phase 1: Core Sound Quality (no new ports) — DONE
+1. **48 kHz (host-SR) Harmonic Synthesis**: render Chebyshev 60-harmonic bank directly at host sample rate (soft Nyquist taper 14–18 kHz) instead of 16 kHz + 6.8 kHz LPF; keep 16 kHz → host SR upsampling only for `NoiseSynth` (+ subtle HF bow/breath air shelf).
+2. **Dry Delay Alignment**: compensate `getLatencyFrames()` (~22.6 ms) on the stereo dry path so parallel `Dry/Wet` mixes have zero attack doubling or comb filtering.
+3. **Articulation & Level Calibration**:
+   - Smart ADSR retrigger on new pluck/onset (`dLoudDb`) or note change while gate is open.
+   - Per-model output level calibration (from bench RMS measurements) for consistent loudness across all 11 models.
+   - Click-free model switching (short crossfade + RAM cache of recently loaded decoders).
+
+### Phase 2: `Character` Page (4 new controls, 5th port group) — DONE
+Preserves all 16 existing control port symbols for 100% preset/snapshot compatibility:
+- `formant` (`Formant`, `-100..+100%`, def `0`): spectral envelope shift across the 60 harmonics independent of F0 (e.g. Violin → Viola/Cello, Vowels formant shaping).
+- `ensemble` (`Ensemble`, `0..100%`, def `0`): true stereo multi-voice unison in `HarmonicSynth` (subtle detune, slow phase drift, L/R harmonic spread).
+- `space` (`Space`, `0..100%`, def `0`): compact stereo acoustic body/room resonator (4-channel FDN + damping).
+- `warmth` (`Warmth`, `0..100%`, def `0`): gentle analog-style harmonic saturation & acoustic body warmth.
+
+### Phase 3: Zynthian Widget & Presets — DONE
+- Input level meter with Gate threshold marker on the spectrum card.
+- Missing-model / missing-TFLite diagnostic status banner.
+- Swipe/drag gesture on `MODEL` button for fast instrument selection.
+- Expanded factory presets showcasing 48 kHz clarity, `Formant`, `Ensemble`, `Space`, and `Warmth`.
+
 ## Open questions
 - None currently.
