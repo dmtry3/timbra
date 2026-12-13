@@ -14,7 +14,7 @@ source $ZYNTHIAN_DIR/zynthian-packages/zynpackage_lib.sh
 PACKAGE_TYPE="lv2_plugin"
 GITHUB="dmtry3/timbra"
 # Release tag (vX.Y.Z), or empty: no release yet, install the latest build of the default branch
-VERSION="v0.1.0"
+VERSION="v0.2.0"
 SYMBOL="timbra"
 PLUGIN_URI="https://zynthian.org/plugins/timbra"
 

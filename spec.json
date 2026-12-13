@@ -12,7 +12,7 @@
   "homepage": "https://zynthian.org",
   "version": [
     0,
-    1,
+    2,
     0
   ],
   "lv2_category": "lv2:SimulatorPlugin",
